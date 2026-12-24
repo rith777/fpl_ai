@@ -228,16 +228,20 @@ export async function fetchTeam(id, byId) {
   const entry = await getKept(`entry/${id}/`, stale);
   const gw = entry.current_event;
   if (!gw) throw new Error("This team hasn't played a gameweek yet");
-  const [served, history, transfers] = await Promise.all([
-    getOrBlocked(`entry/${id}/event/${gw}/picks/`),
+  const [history, transfers] = await Promise.all([
     getKept(`entry/${id}/history/`, stale),
     getKept(`entry/${id}/transfers/`, stale),
   ]);
-  const week = history.current.find((w) => w.event === gw) ?? history.current.at(-1);
+  // A Free Hit squad lasts one gameweek: the next deadline is planned with the
+  // squad held before it (its picks, bank and value), which FPL restores.
+  const freeHit = (history.chips || []).some((c) => c.name === "freehit" && c.event === gw);
+  const held = freeHit ? gw - 1 : gw;
+  const served = held >= 1 ? await getOrBlocked(`entry/${id}/event/${held}/picks/`) : null;
+  const week = history.current.find((w) => w.event === held) ?? history.current.at(-1);
   const squad = served
     ? served.picks.map((pk) => ({ id: pk.element, starter: pk.position <= 11 }))
-    : squadFrom(loadSquads()[id], transfers, gw);
-  if (served) try { saveSquad(id, gw, squad); } catch { /* storage blocked: FPL serves it anyway */ }
+    : squadFrom(loadSquads()[id], transfers, held);
+  if (served) try { saveSquad(id, held, squad); } catch { /* storage blocked: FPL serves it anyway */ }
 
   // Latest purchase price per player; players never transferred in were bought
   // at their season-start price.
@@ -256,6 +260,7 @@ export async function fetchTeam(id, byId) {
     value: week.value / 10, // squad + bank, at today's prices
     ft: estimateFreeTransfers(history),
     chipsUsed: (history.chips || []).map((c) => ({ name: c.name, event: c.event })),
+    freeHitWeek: freeHit ? gw : null,
     needsSquad: !squad,
     picksServed: !!served,
     leagues: (entry.leagues?.classic ?? []).filter((l) => l.league_type === "x").map(({ id, name }) => ({ id, name })),

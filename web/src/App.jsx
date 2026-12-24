@@ -10,6 +10,7 @@ import Summary from "./components/Summary.jsx";
 import Stats from "./components/Stats.jsx";
 import Fixtures from "./components/Fixtures.jsx";
 import Formations from "./components/Formations.jsx";
+import FreeHit from "./components/FreeHit.jsx";
 import Plan from "./components/Plan.jsx";
 import History from "./components/History.jsx";
 import Strategy from "./components/Strategy.jsx";
@@ -498,6 +499,7 @@ export default function App() {
     team: ["My Team", gwLine],
     transfers: ["My Team", gwLine],
     formations: ["My Team", "Formations: where to spend, and a cheap bench for each shape"],
+    freehit: ["My Team", "Free Hit: the best squad for a single gameweek, and which week it pays most"],
     stats: ["Statistics", `${players.length} players · projections weighted ${recencyLabel(recency).toLowerCase()}`],
     fixtures: ["Fixtures", `Gameweeks ${nextGw}+ · ${clubs.teams.length} clubs`],
     plan: ["Squad plan", "Every player scored 0 to 10: sell now or keep all season"],
@@ -542,6 +544,8 @@ export default function App() {
     );
   } else if (route === "formations") {
     page = <Formations players={players} recency={recency} budget={budget} squad={squad} teamLoaded={!!team} onUse={applyBlueprint} />;
+  } else if (route === "freehit") {
+    page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} />;
   } else if (route === "stats") {
     page = <Stats players={players} recency={recency} placedIds={placedIds} onPick={togglePick} squad={squad} bank={budget - spent} priceOf={priceOf} />;
   } else if (route === "fixtures") {
@@ -584,9 +588,9 @@ export default function App() {
             <h1>{heads[route][0]}{pageInfo?.beta && <Beta />}</h1>
             <p>{heads[route][1]}</p>
           </div>
-          {(route === "team" || route === "transfers" || route === "formations") && (
+          {(route === "team" || route === "transfers" || route === "formations" || route === "freehit") && (
             <Segmented value={route} onChange={(v) => { window.location.hash = `#/${v}`; }}
-              options={[{ value: "team", label: "Pick team" }, { value: "transfers", label: "Transfers" }, { value: "formations", label: "Formations" }]} />
+              options={[{ value: "team", label: "Pick team" }, { value: "transfers", label: "Transfers" }, { value: "formations", label: "Formations" }, { value: "freehit", label: "Free Hit" }]} />
           )}
         </div>}
         {page}

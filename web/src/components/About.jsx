@@ -43,6 +43,11 @@ const LOGIC = (H, band) => [
     <>For each of the 8 legal formations: the bench is bought as cheaply as possible (outfield subs must still play enough to cover; the spare keeper doesn't need to), and every other £ goes on the best XI.</>,
     <>"Where your money buys points" shows the best regular you can buy at each price per position; a steep line means money there buys a lot.</>,
   ]],
+  ["Free Hit", "My Team → Free Hit", [
+    <>For each of the next gameweeks, the same formation search runs on that week's expected points alone, with your squad's selling value plus bank as the budget and the cheapest bench that still plays sometimes.</>,
+    <>Its score (XI with the captain doubled) is set against the best XI your own squad fields that week: the biggest gap is the week the chip pays most. Under 2 pts apart, let team news decide.</>,
+    <>After a Free Hit week your squad from before it comes back, so everything else plans with that squad. FPL only publishes a chip once its deadline passes.</>,
+  ]],
   ["Your squad vs the value curve", "Statistics", [
     <>Each position's value curve is the most expected points any regular starter gives for his price. Your players are ranked by how far below it they sit.</>,
     <>For each, the best swap to a player closer to the curve that you can afford is scored by what it adds to your best XI, so a bench player far below the curve is usually fine as cover.</>,

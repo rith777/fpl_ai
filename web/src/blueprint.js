@@ -46,8 +46,8 @@ export function priceCurves(players, recency) {
 // The cheapest bench that still covers: per position the cheapest regulars
 // (ties: more expected points), within the club limit. The spare keeper needs
 // no minutes (he only plays if the No.1 is out); outfield subs need `minPlay`.
-function cheapBench(players, counts, minPlay, recency, taken) {
-  const pts = (p) => adjPoints(p, recency, true);
+function cheapBench(players, counts, minPlay, recency, taken, score) {
+  const pts = score ?? ((p) => adjPoints(p, recency, true));
   const bench = [];
   const club = { ...taken };
   for (const pos of POSITIONS) {
@@ -70,8 +70,8 @@ const xiScore = (xi, pts) => xi.reduce((t, p) => t + pts(p), 0) + Math.max(0, ..
 // The best XI in `shape` for `money`, around a fixed bench: greedy with a
 // reserve for the slots still open, then one-for-one and two-for-two swaps
 // until none adds points.
-function bestXI(players, shape, money, bench, recency) {
-  const pts = (p) => adjPoints(p, recency, true);
+function bestXI(players, shape, money, bench, recency, score) {
+  const pts = score ?? ((p) => adjPoints(p, recency, true));
   const need = { GK: 1, DEF: shape[0], MID: shape[1], FWD: shape[2] };
   const used = new Set(bench.map((p) => p.player_id));
   const pools = Object.fromEntries(POSITIONS.map((pos) => [pos, players
@@ -134,13 +134,15 @@ function bestXI(players, shape, money, bench, recency) {
 }
 
 // One blueprint per formation: cheap bench, best XI for the rest of `budget`.
-export function blueprints({ players, recency, budget, minPlay = REGULAR }) {
-  const pts = (p) => adjPoints(p, recency, true);
+// `score` replaces the per-GW average over the horizon (e.g. one gameweek's
+// points, for a Free Hit).
+export function blueprints({ players, recency, budget, minPlay = REGULAR, score }) {
+  const pts = score ?? ((p) => adjPoints(p, recency, true));
   return FORMATIONS.map((shape) => {
     const counts = { GK: SQUAD_LIMITS.GK - 1, DEF: SQUAD_LIMITS.DEF - shape[0], MID: SQUAD_LIMITS.MID - shape[1], FWD: SQUAD_LIMITS.FWD - shape[2] };
-    const bench = cheapBench(players, counts, minPlay, recency, {});
+    const bench = cheapBench(players, counts, minPlay, recency, {}, score);
     const benchCost = bench.reduce((t, p) => t + p.price, 0);
-    const xi = bestXI(players, shape, budget - benchCost, bench, recency);
+    const xi = bestXI(players, shape, budget - benchCost, bench, recency, score);
     if (!xi) return { shape, bench, benchCost, xi: null };
     const xiCost = xi.reduce((t, p) => t + p.price, 0);
     const captain = xi.reduce((a, b) => (pts(b) > pts(a) ? b : a));
