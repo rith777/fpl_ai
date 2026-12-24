@@ -1,0 +1,135 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { POSITIONS, POS_COLOR, POS_NAME } from "../lib.js";
+import { bestXI as squadXI, model } from "../transfers.js";
+import { blueprints, formationName } from "../blueprint.js";
+import { CHIP_NAMES, chipsLeft } from "../rules.js";
+import { Badge } from "./ui.jsx";
+
+// One gameweek's expected points (the model's, blended with form by the
+// slider). A blank week stays 0 whatever his form.
+const weekScore = (i, recency) => (p) => {
+  const m = p.xp_gw?.[i] ?? 0;
+  return m > 0 ? m * (1 - recency) + (p.form ?? m) * recency : 0;
+};
+const xiTotal = (xi, pts) => xi.reduce((t, p) => t + pts(p), 0) + Math.max(0, ...xi.map(pts));
+
+// The best Free Hit squad for each of the next gameweeks, against the best XI
+// the manager's own squad can field that week.
+function useWeeks(players, recency, budget, squad) {
+  const gws = model().gws ?? [];
+  const [weeks, setWeeks] = useState(null);
+  useEffect(() => {
+    if (!players.length || !gws.length) return undefined;
+    setWeeks(null);
+    const out = [];
+    let i = 0;
+    let t;
+    // One gameweek per tick so the page stays responsive.
+    const step = () => {
+      const pts = weekScore(i, recency);
+      const best = blueprints({ players, recency, budget, minPlay: 0.25, score: pts }).filter((b) => b.xi)[0];
+      const mine = squad.length === 15 ? [...squadXI(squad, pts)] : null;
+      out.push({ gw: gws[i], i, best, pts, mine, yours: mine ? xiTotal(mine, pts) : null });
+      i += 1;
+      if (i < gws.length) t = setTimeout(step, 0); else setWeeks([...out]);
+    };
+    t = setTimeout(step, 40);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [players, recency, budget, squad, gws.join()]);
+  return weeks;
+}
+
+const Mini = ({ p, pts, cap, kept }) => (
+  <li className={kept ? "kept" : ""}>
+    <Badge teamId={p.team_id} size={16} />
+    <span className="fm-pn">{p.player_name}{cap && <em>C</em>}</span>
+    <small>£{p.price.toFixed(1)}m</small>
+    <b>{pts(p).toFixed(1)}</b>
+  </li>
+);
+
+export default function FreeHit({ players, recency, budget, squad, team, nextGw }) {
+  const weeks = useWeeks(players, recency, budget, squad);
+  const [pick, setPick] = useState(null);
+  const left = team ? chipsLeft(team.chipsUsed, nextGw).filter((c) => c.name === "freehit") : [];
+  const openFh = left.find((c) => nextGw >= c.start);
+  const played = team?.chipsUsed.filter((c) => c.name === "freehit") ?? [];
+
+  const ranked = useMemo(() => (weeks ?? []).filter((w) => w.best && w.yours != null).sort((a, b) => (b.best.score - b.yours) - (a.best.score - a.yours)), [weeks]);
+  const bestGw = ranked[0]?.gw;
+  const shown = weeks?.find((w) => w.gw === (pick ?? bestGw ?? weeks?.[0]?.gw));
+  const ownIds = new Set(squad.map((p) => p.player_id));
+
+  return (
+    <div className="fh-page">
+      <section className="card">
+        <div className="card-head wrap">
+          <div>
+            <h2>Which week to Free Hit</h2>
+            <p className="hint">For each of the next gameweeks: the best squad your £{budget.toFixed(1)}m can buy for that week alone, against the best XI your own squad fields.
+              The bigger the gap, the more the chip is worth that week.</p>
+          </div>
+          {team && <span className={`hx-verdict ${openFh ? "ok" : "neutral"}`}>
+            {openFh ? `Free Hit open until GW${openFh.stop}` : left.length ? `Next Free Hit from GW${left[0].start}` : "No Free Hit left"}
+          </span>}
+        </div>
+        {team?.freeHitWeek && <p className="fh-note">You played your Free Hit in GW{team.freeHitWeek}. Your squad from before it is back for GW{team.freeHitWeek + 1}, and that's the squad shown everywhere else.</p>}
+        {!team?.freeHitWeek && played.length > 0 && <p className="fh-note">Played: {played.map((c) => `${CHIP_NAMES.freehit} GW${c.event}`).join(", ")}.</p>}
+        {team && <p className="hint">A chip you set for the coming deadline only shows here once that deadline passes: FPL doesn't publish chips before then.</p>}
+        {!weeks ? <div className="loading"><span className="spinner" aria-hidden />Building the best squad for each gameweek…</div> : (
+          <ol className="fh-weeks">
+            {weeks.map((w) => {
+              const gain = w.best && w.yours != null ? w.best.score - w.yours : null;
+              const on = shown?.gw === w.gw;
+              return (
+                <li key={w.gw}>
+                  <button type="button" className={`fh-week ${on ? "on" : ""} ${w.gw === bestGw ? "best" : ""}`} onClick={() => setPick(w.gw)} aria-pressed={on}>
+                    <span className="fh-gw">GW{w.gw}{w.gw === bestGw && <em>best</em>}</span>
+                    <b className="fh-score">{w.best ? w.best.score.toFixed(1) : "—"}</b>
+                    <small>{gain != null ? <>yours {w.yours.toFixed(1)} · <strong className={gain >= 0 ? "up" : ""}>{gain >= 0 ? "+" : ""}{gain.toFixed(1)}</strong></> : "pts with the captain doubled"}</small>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {ranked.length > 1 && <p className="fm-say">GW{ranked[0].gw} gains most (+{(ranked[0].best.score - ranked[0].yours).toFixed(1)} pts){
+          ranked[0].best.score - ranked[0].yours - (ranked[1].best.score - ranked[1].yours) < 2
+            ? `, but GW${ranked[1].gw} is within 2 pts: close enough that team news should decide.` : "."}</p>}
+      </section>
+
+      {shown?.best && (
+        <section className="card">
+          <div className="card-head wrap">
+            <div>
+              <h2>Best Free Hit squad · GW{shown.gw}</h2>
+              <p className="hint">{formationName(shown.best.shape)}, XI £{shown.best.xiCost.toFixed(1)}m, bench £{shown.best.benchCost.toFixed(1)}m{shown.best.left >= 0.05 ? `, £${shown.best.left.toFixed(1)}m spare` : ""}.
+                Expected points for GW{shown.gw} only; players you already own are marked.</p>
+            </div>
+            <span className="hx-verdict good">{shown.best.score.toFixed(1)} pts</span>
+          </div>
+          <div className="fm-detail">
+            <div className="fm-xi">
+              {POSITIONS.map((pos) => {
+                const list = shown.best.xi.filter((p) => p.position === pos);
+                return (
+                  <div key={pos}>
+                    <h4 style={{ color: POS_COLOR[pos] }}>{POS_NAME[pos]} · {list.length}</h4>
+                    <ul>{list.map((p) => <Mini key={p.player_id} p={p} pts={shown.pts} cap={p === shown.best.captain} kept={ownIds.has(p.player_id)} />)}</ul>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="fm-bench">
+              <h4>Bench · £{shown.best.benchCost.toFixed(1)}m</h4>
+              <ul>{shown.best.bench.map((p) => <Mini key={p.player_id} p={p} pts={shown.pts} kept={ownIds.has(p.player_id)} />)}</ul>
+              <p className="hint">Only the XI scores on a Free Hit, so the bench is the cheapest that still plays now and then.</p>
+              {shown.mine && <p className="hint">Your own best XI that week: {shown.yours.toFixed(1)} pts, captain {[...shown.mine].sort((a, b) => shown.pts(b) - shown.pts(a))[0]?.player_name}.</p>}
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
