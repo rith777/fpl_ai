@@ -545,7 +545,7 @@ export default function App() {
   } else if (route === "formations") {
     page = <Formations players={players} recency={recency} budget={budget} squad={squad} teamLoaded={!!team} onUse={applyBlueprint} />;
   } else if (route === "freehit") {
-    page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} />;
+    page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} clubs={clubs} />;
   } else if (route === "stats") {
     page = <Stats players={players} recency={recency} placedIds={placedIds} onPick={togglePick} squad={squad} bank={budget - spent} priceOf={priceOf} />;
   } else if (route === "fixtures") {

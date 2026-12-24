@@ -276,6 +276,19 @@ class FPLApiClient:
                                     "event": fx["event"], "kickoff": fx.get("kickoff_time")})
         return pd.DataFrame(records, columns=["team_id", "opp_id", "home", "event", "kickoff"])
 
+    def season_records(self) -> dict:
+        """Each club's league record this season from finished fixtures, split
+        home and away: matches, goals for, goals against, clean sheets."""
+        out = {}
+        for fx in self._get("fixtures/"):
+            if not fx.get("finished") or fx.get("team_h_score") is None:
+                continue
+            for team, gf, ga, side in ((fx["team_h"], fx["team_h_score"], fx["team_a_score"], "h"),
+                                       (fx["team_a"], fx["team_a_score"], fx["team_h_score"], "a")):
+                r = out.setdefault(team, {"h": {"p": 0, "gf": 0, "ga": 0, "cs": 0}, "a": {"p": 0, "gf": 0, "ga": 0, "cs": 0}})[side]
+                r["p"] += 1; r["gf"] += gf; r["ga"] += ga; r["cs"] += int(ga == 0)
+        return out
+
     def team_fixture_difficulty(self, next_n: int = 5) -> pd.DataFrame:
         """Average difficulty (1-5) of each team's next N fixtures: a smooth,
         ranking-based FDR (see ``upcoming_fixtures``)."""
