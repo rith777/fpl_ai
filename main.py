@@ -655,7 +655,13 @@ def _teams_payload(api) -> dict:
         season = pd.DataFrame(columns=["team_id", "opp_id", "home", "event", "difficulty"])
     fixtures = season.groupby("team_id").head(8)
     remaining = [e["id"] for e in events if not e["finished"] and not e["is_current"]]
+    try:
+        records = api.season_records()
+    except Exception:  # fixtures endpoint down: the app falls back to the model
+        records = {}
     for t in teams:
+        if t["id"] in records:
+            t["record"] = records[t["id"]]
         rows = fixtures[fixtures["team_id"] == t["id"]]
         t["fixtures"] = [{"gw": int(r.event), "opp": short.get(r.opp_id, "?"), "home": bool(r.home),
                           "fdr": round(float(r.difficulty), 2)} for r in rows.itertuples()]

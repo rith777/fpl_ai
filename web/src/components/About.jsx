@@ -44,7 +44,8 @@ const LOGIC = (H, band) => [
     <>"Where your money buys points" shows the best regular you can buy at each price per position; a steep line means money there buys a lot.</>,
   ]],
   ["Free Hit", "My Team → Free Hit", [
-    <>For each of the next gameweeks, the same formation search runs on that week's expected points alone, with your squad's selling value plus bank as the budget and the cheapest bench that still plays sometimes.</>,
+    <>By default players are ranked on this week's fixture, not the model: the opponent's goals conceded and scored per match this season (half at that venue, half overall, mixed with 3 league-average games so a short run can't swing it), and the player's points per match so far (mixed with 3 games at his position's average). Appearance points are the same against anyone; the rest is scaled by how leaky the opponent is (attackers) or how blunt (defenders and keepers). The model only supplies his chance of playing. "Model projection" switches back to the model.</>,
+    <>For each of the next gameweeks the formation search runs on that score, with your squad's selling value plus bank as the budget and the cheapest bench that still plays sometimes. "Easiest opponents" lists the week's fixtures by goals the opponent concedes.</>,
     <>Its score (XI with the captain doubled) is set against the best XI your own squad fields that week: the biggest gap is the week the chip pays most. Under 2 pts apart, let team news decide.</>,
     <>After a Free Hit week your squad from before it comes back, so everything else plans with that squad. FPL only publishes a chip once its deadline passes.</>,
   ]],

@@ -3,7 +3,8 @@ import { POSITIONS, POS_COLOR, POS_NAME } from "../lib.js";
 import { bestXI as squadXI, model } from "../transfers.js";
 import { blueprints, formationName } from "../blueprint.js";
 import { CHIP_NAMES, chipsLeft } from "../rules.js";
-import { Badge } from "./ui.jsx";
+import { fixtureScorer } from "../fixturepick.js";
+import { Badge, Segmented } from "./ui.jsx";
 
 // One gameweek's expected points (the model's, blended with form by the
 // slider). A blank week stays 0 whatever his form.
@@ -13,9 +14,15 @@ const weekScore = (i, recency) => (p) => {
 };
 const xiTotal = (xi, pts) => xi.reduce((t, p) => t + pts(p), 0) + Math.max(0, ...xi.map(pts));
 
+const MODES = [
+  { value: "fixture", label: "This week's opponent" },
+  { value: "model", label: "Model projection" },
+];
+
 // The best Free Hit squad for each of the next gameweeks, against the best XI
-// the manager's own squad can field that week.
-function useWeeks(players, recency, budget, squad) {
+// the manager's own squad can field that week. "fixture" scores on the
+// opponent's season record and the player's own; "model" on the projection.
+function useWeeks(players, recency, budget, squad, clubs, mode) {
   const gws = model().gws ?? [];
   const [weeks, setWeeks] = useState(null);
   useEffect(() => {
@@ -26,17 +33,18 @@ function useWeeks(players, recency, budget, squad) {
     let t;
     // One gameweek per tick so the page stays responsive.
     const step = () => {
-      const pts = weekScore(i, recency);
+      const fx = mode === "fixture" ? fixtureScorer(players, clubs, gws[i], i, recency) : null;
+      const pts = fx?.score ?? weekScore(i, recency);
       const best = blueprints({ players, recency, budget, minPlay: 0.25, score: pts }).filter((b) => b.xi)[0];
       const mine = squad.length === 15 ? [...squadXI(squad, pts)] : null;
-      out.push({ gw: gws[i], i, best, pts, mine, yours: mine ? xiTotal(mine, pts) : null });
+      out.push({ gw: gws[i], i, best, pts, fixtures: fx?.fixtures ?? null, mine, yours: mine ? xiTotal(mine, pts) : null });
       i += 1;
       if (i < gws.length) t = setTimeout(step, 0); else setWeeks([...out]);
     };
     t = setTimeout(step, 40);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [players, recency, budget, squad, gws.join()]);
+  }, [players, recency, budget, squad, clubs, mode, gws.join()]);
   return weeks;
 }
 
@@ -49,8 +57,40 @@ const Mini = ({ p, pts, cap, kept }) => (
   </li>
 );
 
-export default function FreeHit({ players, recency, budget, squad, team, nextGw }) {
-  const weeks = useWeeks(players, recency, budget, squad);
+// This week's fixtures from the attacking side, softest opponent first.
+function Opponents({ fixtures, gw }) {
+  const [all, setAll] = useState(false);
+  const sorted = [...fixtures].sort((a, b) => b.attack - a.attack);
+  const list = all ? sorted : sorted.slice(0, 8);
+  const top = sorted[0]?.attack ?? 1;
+  return (
+    <section className="card">
+      <div className="card-head wrap">
+        <div>
+          <h2>Easiest opponents · GW{gw}</h2>
+          <p className="hint">Each club's opponent this week, by goals it concedes per match this season (at that venue, mixed with overall). The top of the list is where attackers score; a low "scores" figure is where defenders keep clean sheets.</p>
+        </div>
+      </div>
+      <ol className="fh-opps">
+        {list.map((f, i) => (
+          <li key={`${f.club.id}-${f.opp.id}-${i}`} style={{ "--w": `${(f.attack / top) * 100}%` }}>
+            <span className="fh-pair"><Badge teamId={f.club.id} size={18} /><b>{f.club.short_name}</b><small>{f.home ? "v" : "@"}</small><Badge teamId={f.opp.id} size={18} />{f.opp.short_name}</span>
+            <span className="fh-bar"><i /></span>
+            <span className="fh-num" title="Goals the opponent concedes per match"><b>{f.conceded.toFixed(1)}</b><small>concedes</small></span>
+            <span className="fh-num" title="Goals the opponent scores per match"><b>{f.scored.toFixed(1)}</b><small>scores</small></span>
+          </li>
+        ))}
+      </ol>
+      {sorted.length > 8 && <button type="button" className="btn sm ghost fh-more" onClick={() => setAll(!all)}>{all ? "Show the easiest 8" : `Show all ${sorted.length}`}</button>}
+    </section>
+  );
+}
+
+export default function FreeHit({ players, recency, budget, squad, team, nextGw, clubs }) {
+  const hasRecords = clubs.teams.some((t) => t.record);
+  const [mode, setMode] = useState("fixture");
+  const use = hasRecords ? mode : "model";
+  const weeks = useWeeks(players, recency, budget, squad, clubs, use);
   const [pick, setPick] = useState(null);
   const left = team ? chipsLeft(team.chipsUsed, nextGw).filter((c) => c.name === "freehit") : [];
   const openFh = left.find((c) => nextGw >= c.start);
@@ -69,7 +109,11 @@ export default function FreeHit({ players, recency, budget, squad, team, nextGw 
             <h2>Which week to Free Hit</h2>
             <p className="hint">For each of the next gameweeks: the best squad your £{budget.toFixed(1)}m can buy for that week alone, against the best XI your own squad fields.
               The bigger the gap, the more the chip is worth that week.</p>
+            {use === "fixture"
+              ? <p className="hint">Ranked by this week's opponent: how many goals it has conceded and scored this season (at that venue and overall), and each player's points per match so far. The model only supplies his chance of playing.</p>
+              : <p className="hint">Ranked by the model's projection for that gameweek.</p>}
           </div>
+          {hasRecords && <div className="fm-ctrl"><span className="w-label">Rank players by</span><Segmented value={mode} onChange={setMode} options={MODES} /></div>}
           {team && <span className={`hx-verdict ${openFh ? "ok" : "neutral"}`}>
             {openFh ? `Free Hit open until GW${openFh.stop}` : left.length ? `Next Free Hit from GW${left[0].start}` : "No Free Hit left"}
           </span>}
@@ -99,13 +143,15 @@ export default function FreeHit({ players, recency, budget, squad, team, nextGw 
             ? `, but GW${ranked[1].gw} is within 2 pts: close enough that team news should decide.` : "."}</p>}
       </section>
 
+      {shown?.fixtures && <Opponents fixtures={shown.fixtures} gw={shown.gw} />}
+
       {shown?.best && (
         <section className="card">
           <div className="card-head wrap">
             <div>
               <h2>Best Free Hit squad · GW{shown.gw}</h2>
-              <p className="hint">{formationName(shown.best.shape)}, XI £{shown.best.xiCost.toFixed(1)}m, bench £{shown.best.benchCost.toFixed(1)}m{shown.best.left >= 0.05 ? `, £${shown.best.left.toFixed(1)}m spare` : ""}.
-                Expected points for GW{shown.gw} only; players you already own are marked.</p>
+              <p className="hint">{formationName(shown.best.shape)}, XI £{shown.best.xiCost.toFixed(1)}m, bench £{shown.best.benchCost.toFixed(1)}m{shown.best.left >= 0.05 ? `, £${shown.best.left.toFixed(1)}m spare` : ""}.{" "}
+                {use === "fixture" ? "Points for this fixture from season records" : "Expected points"} for GW{shown.gw} only; players you already own are marked.</p>
             </div>
             <span className="hx-verdict good">{shown.best.score.toFixed(1)} pts</span>
           </div>
