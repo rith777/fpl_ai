@@ -211,8 +211,8 @@ async function loadSeason(id) {
   if (!picks) {
     throw new Error(loadSquads()[id]
       ? "FPL doesn't share week-by-week squads with this hosted site, and your saved squad doesn't match your transfer "
-        + "list. Re-enter your squad on My Team"
-      : "FPL doesn't share week-by-week squads with this hosted site. Enter your squad once on My Team and this page "
+        + "list. Re-enter your squad on My team → Pick team"
+      : "FPL doesn't share week-by-week squads with this hosted site. Enter your squad once on My team → Pick team and this page "
         + "works it out from your transfers");
   }
   return {

@@ -212,7 +212,7 @@ function WildcardCheck({ squad, players, bank, priceOf, recency, freeTransfers, 
   );
 }
 
-function Chips({ squad, used, nextGw, players, bank, priceOf, recency, freeTransfers }) {
+export function ChipPlanner({ squad, used, nextGw, players, bank, priceOf, recency, freeTransfers }) {
   const left = chipsLeft(used, nextGw);
   const weeks = useBlanksAndDoubles(squad);
   const values = useMemo(() => (squad.length === 15 ? chipValues(squad) : []), [squad]);
@@ -525,8 +525,7 @@ export default function TransfersPanel({
         </>
       )}
 
-      {team && <Chips squad={squad} used={team.chipsUsed} nextGw={team.gw + 1} players={players} bank={bank}
-        priceOf={priceOf} recency={r} freeTransfers={ftLeft} />}
+      {team && <a className="btn ghost block" href="#/freehit">Chips: when to play each one →</a>}
     </div>
   );
 }

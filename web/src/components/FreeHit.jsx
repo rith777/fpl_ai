@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ChipPlanner } from "./TransfersPanel.jsx";
 import { POSITIONS, POS_COLOR, POS_NAME } from "../lib.js";
 import { bestXI as squadXI, model } from "../transfers.js";
 import { blueprints, formationName } from "../blueprint.js";
@@ -86,7 +87,7 @@ function Opponents({ fixtures, gw }) {
   );
 }
 
-export default function FreeHit({ players, recency, budget, squad, team, nextGw, clubs }) {
+export default function FreeHit({ players, recency, budget, squad, team, nextGw, clubs, bank, priceOf, freeTransfers }) {
   const hasRecords = clubs.teams.some((t) => t.record);
   const [mode, setMode] = useState("fixture");
   const use = hasRecords ? mode : "model";
@@ -103,6 +104,8 @@ export default function FreeHit({ players, recency, budget, squad, team, nextGw,
 
   return (
     <div className="fh-page">
+      {team && squad.length === 15 && <ChipPlanner squad={squad} used={team.chipsUsed} nextGw={team.gw + 1} players={players}
+        bank={bank} priceOf={priceOf} recency={recency} freeTransfers={freeTransfers} />}
       <section className="card">
         <div className="card-head wrap">
           <div>
