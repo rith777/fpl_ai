@@ -4,7 +4,6 @@ import { METRICS, AXIS_KEYS, POSITIONS, POS_COLOR, POS_NAME, adjPoints, fairShar
 import { model } from "../transfers.js";
 import { Badge, Beta, Dropdown, More, NextFixtures, Segmented, Shirt, TeamsContext } from "./ui.jsx";
 import Insights from "./Insights.jsx";
-import CurveCheck from "./CurveCheck.jsx";
 import { valueCurve } from "../valuecurve.js";
 import { RISER_WINDOWS, indexHistory, risers as findRisers } from "../risers.js";
 
@@ -723,7 +722,6 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
         </div>
         <Scatter shown={curves.length ? shown.filter((p) => curvePos.has(p.position)) : shown} xk={xk} yk={yk} recency={recency} placedIds={placedIds} onPick={onPick} curves={curves}
           risers={riseOverlay ? riseList.slice(0, 10) : null} riserFields={histIx?.f} />
-        {squad?.length === 15 && <CurveCheck squad={squad} players={players} bank={bank} priceOf={priceOf} recency={recency} />}
         <ValuePicks curves={curves} ym={METRICS[yk]} placedIds={placedIds} onPick={onPick} fairShare={fairShare} />
       </section>
 

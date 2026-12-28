@@ -3,7 +3,7 @@ import {
   BUDGET, SQUAD_LIMITS, SQUAD_SIZE, MAX_PER_CLUB, XI_BOUNDS, POSITIONS,
   posCounts, teamScore, adjPoints, xiFits,
 } from "./lib.js";
-import Header, { PAGES, recencyLabel } from "./components/Header.jsx";
+import Header, { PAGES, firstTab, recencyLabel, sectionOf, tabOf } from "./components/Header.jsx";
 import Pitch from "./components/Pitch.jsx";
 import PlayerList from "./components/PlayerList.jsx";
 import Summary from "./components/Summary.jsx";
@@ -41,18 +41,19 @@ function xiProblem(xi) {
 }
 
 const FOOTER = [
-  ["Plan", [["This week", "#/home"], ["My Team", "#/team"], ["Statistics", "#/stats"], ["Fixtures", "#/fixtures"], ["Squad plan", "#/plan"]]],
-  ["Review", [["History", "#/history"], ["Strategy", "#/strategy"]]],
+  ["Plan", [["This week", "#/home"], ["Pick team", "#/team"], ["Transfers", "#/transfers"], ["Squad plan", "#/plan"], ["Chips", "#/freehit"]]],
+  ["Research", [["Players", "#/stats"], ["Fixtures", "#/fixtures"], ["Value", "#/formations"]]],
+  ["Review", [["Your season", "#/history"], ["You vs the model", "#/strategy"]]],
   ["Learn", [["New to FPL", "#/start"], ["About", "#/about"], ["GitHub", "https://github.com/rith777/fpl_ai"]]],
 ];
 
 const savedTeamId = (() => { try { return localStorage.getItem("fplTeamId") || ""; } catch { return ""; } })();
 
 // Pages live in the URL hash (#/home, #/team, ...) so a refresh keeps your place.
-const ROUTES = PAGES.flatMap((p) => [p.id, ...(p.also ?? [])]);
+const ROUTES = PAGES.flatMap((p) => p.also);
 function useRoute() {
   const read = () => {
-    const id = window.location.hash.replace(/^#\/?/, "").split("/")[0]; // #/about/<section> is the About page
+    const id = firstTab(window.location.hash.replace(/^#\/?/, "").split("/")[0]); // #/about/<section> is the About page
     return ROUTES.includes(id) ? id : "home";
   };
   const [route, setRoute] = useState(read);
@@ -496,22 +497,23 @@ export default function App() {
   const gwLine = `Gameweek ${nextGw}${team ? ` · ${team.name}` : ""}`;
   const heads = {
     home: ["This week", gwLine],
-    team: ["My Team", gwLine],
-    transfers: ["My Team", gwLine],
-    formations: ["My Team", "Formations: where to spend, and a cheap bench for each shape"],
-    freehit: ["My Team", "Free Hit: the best squad for a single gameweek, and which week it pays most"],
-    stats: ["Statistics", `${players.length} players · projections weighted ${recencyLabel(recency).toLowerCase()}`],
-    fixtures: ["Fixtures", `Gameweeks ${nextGw}+ · ${clubs.teams.length} clubs`],
-    plan: ["Squad plan", "Every player scored 0 to 10: sell now or keep all season"],
-    history: ["History", team ? `${team.name} · each move graded on what was known at the time` : "Your season, week by week"],
-    strategy: ["Strategy", team ? `${team.name}'s moves vs the model's, scored on real points` : "What past seasons say works"],
+    team: ["My team", gwLine],
+    transfers: ["My team", gwLine],
+    plan: ["My team", "Squad plan: every player scored 0 to 10, sell now or keep all season"],
+    freehit: ["My team", "Chips: when to play each one, and the best Free Hit squad"],
+    stats: ["Research", `${players.length} players · projections weighted ${recencyLabel(recency).toLowerCase()}`],
+    fixtures: ["Research", `Fixture difficulty · gameweeks ${nextGw}+ · ${clubs.teams.length} clubs`],
+    formations: ["Research", "Value: where money buys points, and the best squad for each formation"],
+    history: ["Review", team ? `${team.name} · each week graded on what was known at the deadline` : "Your season, week by week"],
+    strategy: ["Review", team ? `${team.name}'s moves vs the model's, scored on real points` : "What past seasons say works"],
     start: ["New to FPL", "How the game works, in plain words, and how to join"],
     about: ["About", "Who built it, how it works, and how to read each page"],
   };
   // The welcome screen's hero carries the title itself.
   const welcome = route === "home" && !team && !teamLoading && squad.length < 15;
-  const pageInfo = PAGES.find((p) => p.id === route || p.also?.includes(route));
-  useEffect(() => { document.title = `${heads[route][0]} · FPL AI`; }, [route]);
+  const section = sectionOf(route);
+  const tab = tabOf(route);
+  useEffect(() => { document.title = `${tab?.[1] ?? heads[route][0]} · FPL AI`; }, [route]);
 
   let page;
   if (loadError) {
@@ -543,9 +545,11 @@ export default function App() {
       </div>
     );
   } else if (route === "formations") {
-    page = <Formations players={players} recency={recency} budget={budget} squad={squad} teamLoaded={!!team} onUse={applyBlueprint} />;
+    page = <Formations players={players} recency={recency} budget={budget} squad={squad} teamLoaded={!!team} onUse={applyBlueprint}
+      bank={budget - spent} priceOf={priceOf} />;
   } else if (route === "freehit") {
-    page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} clubs={clubs} />;
+    page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} clubs={clubs}
+      bank={budget - spent} priceOf={priceOf} freeTransfers={Math.max(0, freeTransfers - transfersMade)} />;
   } else if (route === "stats") {
     page = <Stats players={players} recency={recency} placedIds={placedIds} onPick={togglePick} squad={squad} bank={budget - spent} priceOf={priceOf} />;
   } else if (route === "fixtures") {
@@ -585,12 +589,12 @@ export default function App() {
       <main className={`page ${route === "start" || route === "about" ? "reading" : ""}`} key={route}>
         {!welcome && <div className="page-head">
           <div>
-            <h1>{heads[route][0]}{pageInfo?.beta && <Beta />}</h1>
+            <h1>{heads[route][0]}</h1>
             <p>{heads[route][1]}</p>
           </div>
-          {(route === "team" || route === "transfers" || route === "formations" || route === "freehit") && (
-            <Segmented value={route} onChange={(v) => { window.location.hash = `#/${v}`; }}
-              options={[{ value: "team", label: "Pick team" }, { value: "transfers", label: "Transfers" }, { value: "formations", label: "Formations" }, { value: "freehit", label: "Free Hit" }]} />
+          {section?.tabs && (
+            <Segmented className="section-tabs" value={route} onChange={(v) => { window.location.hash = `#/${v}`; }}
+              options={section.tabs.map(([value, label, beta]) => ({ value, label: beta ? <>{label}<Beta /></> : label }))} />
           )}
         </div>}
         {page}

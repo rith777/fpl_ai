@@ -2,20 +2,21 @@ import React, { useEffect, useRef, useState } from "react";
 import { CHIP_NAMES } from "../rules.js";
 import { Beta, useOutside } from "./ui.jsx";
 
-// Nav tabs; `also` lists the routes a tab covers (My Team's Pick / Transfers
-// modes); `beta` marks pages still in development; `guide` pages (reading,
-// not tools) sit apart at the end.
+// The site's four sections, each a set of tabs (routes stay as they were, so
+// old links work); `beta` marks tabs still in development; `guide` pages
+// (reading, not tools) sit apart at the end. `also`: every route a section covers.
 export const PAGES = [
   { id: "home", label: "This week" },
-  { id: "team", label: "My Team", also: ["transfers", "formations", "freehit"] },
-  { id: "stats", label: "Statistics" },
-  { id: "fixtures", label: "Fixtures" },
-  { id: "plan", label: "Squad plan", beta: true },
-  { id: "history", label: "History", beta: true },
-  { id: "strategy", label: "Strategy", beta: true },
+  { id: "team", label: "My team", tabs: [["team", "Pick team"], ["transfers", "Transfers"], ["plan", "Squad plan", true], ["freehit", "Chips"]] },
+  { id: "research", label: "Research", tabs: [["stats", "Players"], ["fixtures", "Fixtures"], ["formations", "Value"]] },
+  { id: "review", label: "Review", tabs: [["history", "Your season", true], ["strategy", "You vs the model", true]] },
   { id: "start", label: "New to FPL", guide: true },
   { id: "about", label: "About", guide: true },
-];
+].map((p) => ({ ...p, also: p.tabs?.map(([id]) => id) ?? [p.id] }));
+export const sectionOf = (route) => PAGES.find((p) => p.also.includes(route));
+export const tabOf = (route) => sectionOf(route)?.tabs?.find(([id]) => id === route);
+// A section's own name in the URL (#/research) opens its first tab.
+export const firstTab = (id) => { const p = PAGES.find((x) => x.id === id); return p?.tabs?.[0][0] ?? id; };
 
 export const recencyLabel = (r) => (r === 0 ? "Season" : r === 1 ? "Form" : `${Math.round(r * 100)}% form`);
 
@@ -83,8 +84,8 @@ export default function Header({ page, recency, setRecency, team, teamLoading, s
 
         <nav className="nav" aria-label="Pages">
           {PAGES.map((p) => {
-            const on = page === p.id || p.also?.includes(page);
-            return <a key={p.id} href={`#/${p.id}`} className={[on && "active", p.guide && "guide"].filter(Boolean).join(" ")} aria-current={on ? "page" : undefined}>{p.label}{p.beta && <Beta />}</a>;
+            const on = p.also.includes(page);
+            return <a key={p.id} href={`#/${firstTab(p.id)}`} className={[on && "active", p.guide && "guide"].filter(Boolean).join(" ")} aria-current={on ? "page" : undefined}>{p.label}</a>;
           })}
         </nav>
 

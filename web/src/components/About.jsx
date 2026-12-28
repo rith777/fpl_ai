@@ -18,15 +18,15 @@ const LOGIC = (H, band) => [
     <>A player one or two bookings short gets his own booking rate per game. The chance he's booked before the deadline for a threshold comes off his chance of playing in the game(s) after.</>,
     <>Flagged with a yellow card mark in the player list and in the Squad plan and This week.</>,
   ]],
-  ["Captain and vice", "This week, My Team", [
+  ["Captain and vice", "This week, My team → Pick team", [
     <>Captain: the most expected points in your XI next gameweek (doubled). Vice: the second most.</>,
     <>Captain duel on This week compares any two side by side.</>,
   ]],
-  ["Best XI and bench order", "My Team", [
+  ["Best XI and bench order", "My team → Pick team", [
     <>Every legal formation and bench order is tried; the pick scores most next gameweek with autosubs counted (a sub comes on, in bench order, when a starter's chance of playing says he'll miss).</>,
     <>"Use best XI" shows up when your lineup leaves points on the bench.</>,
   ]],
-  ["Transfer plans", "My Team → Transfers", [
+  ["Transfer plans", "My team → Transfers", [
     <>Each move is scored as the change in your best XI's expected points per gameweek over the next <b>{H}</b>, after the swap: not the player's points alone, so a bench upgrade is worth little.</>,
     <>Two routes are compared: the best single moves one at a time, and a pair chosen together (one sale funding a better buy). The tabs show the best plan for each number of moves, including ones that lose points.</>,
     <>A <b>−4</b> hit is only taken if the move earns it back: its gain over {H} gameweeks has to beat 4 points.</>,
@@ -34,43 +34,43 @@ const LOGIC = (H, band) => [
     <>Margin of error: about <b>±{band.toFixed(1)}</b> pts/GW per move. Moves inside it are flagged; <b>Patient</b> mode only uses a transfer on a move beyond it.</>,
     <>Your Squad plan steers it: players you set to Keep are never sold, players set to Sell go first.</>,
   ]],
-  ["Keep score (0 to 10)", "Squad plan", [
+  ["Keep score (0 to 10)", "My team → Squad plan", [
     <>Starts at 6. The best way to sell him (a straight swap, or cashing him in to upgrade someone else) moves it: a gain of one margin of error per transfer takes it to 2, a loss pushes it up.</>,
     <>Then: top 3% of his position +1.5, top 10% +0.75, a below-average starter −0.75; kind fixtures +1, a hard run −0.5 to −1.5; a doubt −1.5, ruled out caps it at 0.5; ban risk −0.5 to −1.</>,
     <>Cheap bench cover (£4.6m or less, not in your XI, fit) never scores below 6.5: not worth a transfer.</>,
   ]],
-  ["Formations and a cheap bench", "My Team → Formations", [
+  ["Formations and a cheap bench", "Research → Value", [
     <>For each of the 8 legal formations: the bench is bought as cheaply as possible (outfield subs must still play enough to cover; the spare keeper doesn't need to), and every other £ goes on the best XI.</>,
     <>"Where your money buys points" shows the best regular you can buy at each price per position; a steep line means money there buys a lot.</>,
   ]],
-  ["Free Hit", "My Team → Free Hit", [
+  ["Free Hit", "My team → Chips", [
     <>By default players are ranked on this week's fixture, not the model: the opponent's goals conceded and scored per match this season (half at that venue, half overall, mixed with 3 league-average games so a short run can't swing it), and the player's points per match so far (mixed with 3 games at his position's average). Appearance points are the same against anyone; the rest is scaled by how leaky the opponent is (attackers) or how blunt (defenders and keepers). The model only supplies his chance of playing. "Model projection" switches back to the model.</>,
     <>For each of the next gameweeks the formation search runs on that score, with your squad's selling value plus bank as the budget and the cheapest bench that still plays sometimes. "Easiest opponents" lists the week's fixtures by goals the opponent concedes.</>,
     <>Its score (XI with the captain doubled) is set against the best XI your own squad fields that week: the biggest gap is the week the chip pays most. Under 2 pts apart, let team news decide.</>,
     <>After a Free Hit week your squad from before it comes back, so everything else plans with that squad. FPL only publishes a chip once its deadline passes.</>,
   ]],
-  ["Move by move", "Strategy", [
+  ["Move by move", "Review → You vs the model", [
     <>Each past deadline is replayed with only what was known then: your squad, bank and free transfers at that deadline, and the projections saved that week. The model makes its plan; then the replay fast-forwards to what the players really scored.</>,
     <>Every move is graded on its own (a pair bought together counts as one): the points the player bought scored minus the player sold, next gameweek and over the next 3, against what the model projected. Weeks it rolled are graded on its best idea had it been made, and your own transfers the same way, so the three can be compared. Hits are left out.</>,
   ]],
-  ["Fast risers", "Statistics", [
+  ["Risers and fallers", "Research → Players", [
     <>Every player's projection is saved at each deadline. A riser's climb is his expected points per GW now minus at the deadline 2, 4 or 6 gameweeks ago, each averaged over the three gameweeks it looked ahead, so one easy fixture can't make a riser.</>,
     <>The climb is split: "Now starting" when his chance of playing jumped by 20 points or more, "More per game" when his points if he plays went up. Growth at the same price ranks first: each £1m his price rose takes 0.5 pts off his place. Injured or suspended players are left out.</>,
     <>Fallers are the reverse, among players who were regulars at the start: the biggest drops, with today's injury and suspension news counted (a player ruled out has fallen to nothing). "In my squad" shows only yours: sell candidates.</>,
     <>"Show on chart" draws each of the top 10 as an arrow from where he stood then to where he is now, on any axes made of price, expected points or chance of playing.</>,
   ]],
-  ["Your squad vs the value curve", "Statistics", [
+  ["Your squad vs the value curve", "Research → Value", [
     <>Each position's value curve is the most expected points any regular starter gives for his price. Your players are ranked by how far below it they sit.</>,
     <>For each, the best swap to a player closer to the curve that you can afford is scored by what it adds to your best XI, so a bench player far below the curve is usually fine as cover.</>,
     <>Switch: the swap beats the margin of error. Optional: it adds points, but inside the margin. Save money: as good in your XI and cheaper.</>,
     <>Gradient: the curve's slope over the £1.5m below his price, in extra pts/GW per £1m. Flat (+0.05 or less) means a cheaper player gives as much there.</>,
     <>Downgrade: a cheaper player on the curve in his place, with the money freed spent on the best upgrade elsewhere. Shown when the two moves together beat the best straight swap.</>,
   ]],
-  ["Chips", "This week, Transfers", [
+  ["Chips", "This week, My team → Chips", [
     <>Each chip is valued for each gameweek in view: Bench Boost by your bench's points beyond what autosubs would bring anyway, Triple Captain by your captain's points, Free Hit by how weak your XI's week is (blanks and tough fixtures are where it helps most).</>,
     <>Play or hold follows a timing rule tested on past seasons: hold while a clearly better week is coming before the chip expires.</>,
   ]],
-  ["Transfer timing and international breaks", "Squad plan", [
+  ["Transfer timing and international breaks", "My team → Squad plan", [
     <>A gap of 12+ days between deadlines is an international break: injuries from it often aren't known until the week of the deadline, so a move that isn't urgent is usually better made after it.</>,
   ]],
   ["Price changes", "This week", [
@@ -170,7 +170,7 @@ export default function About() {
           <li><b>Margin of error.</b> A transfer's gain is ±{band.toFixed(1)} pts/GW: two projections, each typically
             {" "}±{(m.sigma_mean ?? 0).toFixed(1)} from a player's true rate. Inside it, rolling is just as defensible.</li>
           <li><b>Make the move or roll.</b> The bar a transfer must clear comes from playing strategies through past
-            seasons (Strategy page). A <b>toss-up</b> is a move projected to add less than a banked free transfer has
+            seasons (Review → You vs the model). A <b>toss-up</b> is a move projected to add less than a banked free transfer has
             been worth{bank ? <> (about {bank[1].toFixed(0)} pts for the first, {bank[2].toFixed(0)} for the second)</> : null}.
             {s?.bank?.heldUp && <> Projected gains are scaled by the {Math.round(s.bank.heldUp.share * 100)}% that moves
               like them have delivered.</>}</li>
@@ -199,7 +199,7 @@ export default function About() {
       </section>
 
       <section className="card" id="grading">
-        <h3>History: how weeks are graded</h3>
+        <h3>Your season: how weeks are graded</h3>
         <p>Each week is graded on what the model projected before its deadline: a model fitted on past seasons, fed only
           the matches played by then. Real points and rank are shown for context, never used to grade. <b>Good</b> is as
           good as the best option within the margin of error; <b>Bad</b> is clearly worse; <b>Average</b> is in between.
@@ -219,7 +219,7 @@ export default function About() {
       </section>
 
       <section className="card" id="strategy">
-        <h3>Strategy: your moves vs the model's</h3>
+        <h3>You vs the model: your moves against the model's</h3>
         <p>Each week starts from your real squad, bank and free transfers at that deadline. The model's move is the one
           it projected best then. Both are scored on what the players brought in minus the players sold really scored
           over the next {H} gameweeks, less hits. That uses hindsight on purpose: it checks the model's calls against
@@ -228,7 +228,7 @@ export default function About() {
       </section>
 
       <section className="card" id="backtest">
-        <h3>Strategy: how past seasons are tested</h3>
+        <h3>You vs the model: how past seasons are tested</h3>
         <p>Each past season is replayed with a model trained only on the seasons before it. Each strategy is the app's
           own engine with two settings: how many gameweeks ahead a move is valued, and the least a transfer must add.
           Every strategy plays each season from the same set of starting squads, with no chips, and is scored on real
@@ -238,7 +238,7 @@ export default function About() {
       </section>
 
       <section className="card" id="value">
-        <h3>Statistics: the value curve</h3>
+        <h3>Players: the value curve</h3>
         <p>A player on the curve gives the most points for his price: nobody cheaper scores more, and paying more buys
           fewer points per extra £m. The shaded band is the model's margin of error. Players inside it are as good
           value as the curve, as far as the projections can tell.</p>

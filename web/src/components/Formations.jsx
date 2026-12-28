@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import CurveCheck from "./CurveCheck.jsx";
 import { POSITIONS, POS_COLOR, POS_NAME, adjPoints, formationLabel } from "../lib.js";
 import { bestXI as squadXI } from "../transfers.js";
 import { blueprints, formationName, priceCurves } from "../blueprint.js";
@@ -91,7 +92,7 @@ function Blueprint({ b, recency, onUse, mine }) {
   );
 }
 
-export default function Formations({ players, recency, budget, squad, onUse, teamLoaded }) {
+export default function Formations({ players, recency, budget, squad, onUse, teamLoaded, bank, priceOf }) {
   const [minPlay, setMinPlay] = useState("0.5");
   const [open, setOpen] = useState(null);
   const [list, setList] = useState(null);
@@ -122,6 +123,7 @@ export default function Formations({ players, recency, budget, squad, onUse, tea
 
   return (
     <div className="fm-page">
+      {squad?.length === 15 && <CurveCheck squad={squad} players={players} bank={bank} priceOf={priceOf} recency={recency} />}
       <section className="card">
         <div className="card-head wrap">
           <div>

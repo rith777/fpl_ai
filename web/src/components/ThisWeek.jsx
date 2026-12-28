@@ -163,7 +163,7 @@ function Chips({ squad, used, nextGw }) {
         })}
         {later.length > 0 && <li className="later"><small>From GW{later[0].start}: {[...new Set(later.map((c) => CHIP_NAMES[c.name] ?? c.name))].join(", ")}</small></li>}
       </ul>
-      <div className="tw-actions"><a className="btn sm ghost" href="#/transfers">Details →</a></div>
+      <div className="tw-actions"><a className="btn sm ghost" href="#/freehit">Details →</a></div>
     </section>
   );
 }

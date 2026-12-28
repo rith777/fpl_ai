@@ -105,8 +105,8 @@ export default function Start({ deadline }) {
         <h3>Where to start here</h3>
         <div className="start-links">
           <a href="#/home"><b>This week</b><small>Captain, lineup, transfer and chip calls for your team</small></a>
-          <a href="#/team"><b>My Team</b><small>Build a squad, or try transfers before you make them</small></a>
-          <a href="#/stats"><b>Statistics</b><small>Every player's forecast, and who's good value</small></a>
+          <a href="#/team"><b>My team</b><small>Build a squad, or try transfers before you make them</small></a>
+          <a href="#/stats"><b>Research</b><small>Every player's forecast, and who's good value</small></a>
           <a href="#/fixtures"><b>Fixtures</b><small>Which clubs have the easiest games coming up</small></a>
         </div>
       </section>
