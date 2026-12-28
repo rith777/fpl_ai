@@ -1,11 +1,11 @@
 // Fast risers: players whose projection has climbed most over the last few
 // deadlines, from history.json (every player's projection as it stood at each
 // past deadline). "Underlying" is his expected points per GW averaged over the
-// five gameweeks each snapshot looked ahead, so one easy fixture can't make a
+// three gameweeks each snapshot looked ahead, so one easy fixture can't make a
 // riser; the rise is split into "now starting" (his chance of playing jumped)
 // and "more per game" (points if he plays went up).
 
-const LOOK = 5;           // gameweeks each snapshot's average covers
+const LOOK = 3;           // gameweeks each snapshot's average covers (all it holds)
 const STARTS = 0.2;       // a jump in chance of playing this big counts as "now starting"
 const REGULAR = 0.6;      // "per game only" keeps players this likely to play at both ends
 const HELD = 0.1;         // a price change this small (or a fall) counts as price held

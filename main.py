@@ -36,12 +36,12 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from data.collectors import FPLApiClient, HistoricalDataCollector  # noqa: E402
 from data.processors import FPLDataProcessor, club_names, load_odds, match_odds  # noqa: E402
 from features.engineering import (  # noqa: E402
-    CONCEDED_PER_POINT, LONG_PLAY_MINUTES, ODDS_FEATURES, STRENGTH, FeatureEngineer, add_context, expected_match_points, per_k,
-    team_strength,
+    CONCEDED_PER_POINT, LONG_PLAY_MINUTES, ODDS_FEATURES, PLAY_TARGETS, STRENGTH, FeatureEngineer, add_context,
+    expected_match_points, per_k, team_strength,
 )
 from models.optimizer import pick_squad  # noqa: E402
 from models.predictors import FPLPredictor  # noqa: E402
-from models.trainer import ModelTrainer, _fit_pair  # noqa: E402
+from models.trainer import POINTS_TARGET, ModelTrainer, _fit_pair  # noqa: E402
 from utils.config import (  # noqa: E402
     CURRENT_SEASON, DATA_PROCESSED_PATH, DATA_RAW_PATH, BACKTEST_STARTS, HORIZON, HORIZON_CHOICES, MIN_GAIN_CHOICES, MODELS_PATH,
     OUTPUTS_PATH, ROLLING_WINDOW, SQUAD_BUDGET, SQUAD_SIZE, TRAINING_SEASONS,
@@ -287,6 +287,24 @@ def _project(feats, squads, fixtures, names, predictor, season=CURRENT_SEASON, c
     return rows, latest, strength
 
 
+def _projection_rows(feats, df, fixtures, names, predictor, season=CURRENT_SEASON, clubs_from=None):
+    """Every (player, fixture) row in ``fixtures`` scored as the live site
+    scores it: the model's chance he plays and points if he does, times
+    FPL's availability flags (``df``: status, chance_of_playing, news) and
+    the chance a yellow-card ban rules him out. The same code projects today
+    (export) and rebuilds a past deadline (deadlines)."""
+    rows, latest, strength = _project(feats, df[["player_id", "team_id"]], fixtures, names, predictor, season, clubs_from)
+    by_id = df.set_index("player_id")
+    avail = {}
+    for pid, grp in rows.sort_values("kickoff").groupby("player_id"):
+        avail.update(zip(grp.index, _availability(by_id.loc[pid], list(grp["kickoff"]), int(season[:4]))))
+    rows["p_play"] = pd.Series(avail, dtype=float).reindex(rows.index).fillna(0.0) * rows["p_usage"]
+    banned, bans = _ban_risk(rows, df)
+    rows["p_play"] *= 1 - banned
+    rows["xp"] = rows["p_play"] * rows["pts_if_play"]
+    return rows, latest, strength, bans
+
+
 def _score_players(players: pd.DataFrame, api, predictor, refresh: bool = True) -> pd.DataFrame:
     """Expected points for each player's next fixture (``xp_next``) and per
     gameweek over the next HORIZON gameweeks (``xp_h``): P(available) x
@@ -303,17 +321,7 @@ def _score_players(players: pd.DataFrame, api, predictor, refresh: bool = True) 
     fixtures = fixtures[fixtures["event"].isin(gws)]
 
     df = players.copy()
-    rows, latest, strength = _project(feats, df[["player_id", "team_id"]], fixtures, names, predictor)
-
-    season_year = int(CURRENT_SEASON[:4])
-    by_id = df.set_index("player_id")
-    avail = {}
-    for pid, grp in rows.sort_values("kickoff").groupby("player_id"):
-        avail.update(zip(grp.index, _availability(by_id.loc[pid], list(grp["kickoff"]), season_year)))
-    rows["p_play"] = pd.Series(avail) * rows["p_usage"]
-    banned, bans = _ban_risk(rows, df)
-    rows["p_play"] *= 1 - banned
-    rows["xp"] = rows["p_play"] * rows["pts_if_play"]
+    rows, latest, strength, bans = _projection_rows(feats, df, fixtures, names, predictor)
 
     first_gw = gws[0] if gws else None
     per = rows.groupby("player_id")
@@ -351,6 +359,8 @@ def _score_players(players: pd.DataFrame, api, predictor, refresh: bool = True) 
             df[f"{move}_chance"] = price[move].predict_proba(x)[:, 1].round(2)
     for col in ("xp_next", "xp_h", "start_prob", "play_h", "pts_if_play", "fixture_effect"):
         df[col] = df[col].round(3)
+    if first_gw is not None:  # what the site shows for the coming deadline, as cmd_export keeps it
+        df.attrs["deadline"] = (first_gw, _deadline_rows(rows, latest, first_gw, dict(zip(df["player_id"], df["price"]))))
     return df
 
 
@@ -581,10 +591,14 @@ def _scored(args_min_minutes=0):
         return None, None
     _check_rules(api)
     players = _score_players(players, api, _load_predictor())
+    deadline = players.attrs.get("deadline")  # merges below drop attrs
     players = _with_fixtures(players, api)
     if args_min_minutes:
         players = players[players["minutes"] >= args_min_minutes]
-    return players.sort_values(["position", "value"], ascending=[True, False]), api
+    players = players.sort_values(["position", "value"], ascending=[True, False])
+    if deadline:
+        players.attrs["deadline"] = deadline
+    return players, api
 
 
 def cmd_players(args):
@@ -761,6 +775,10 @@ def cmd_export(_):
     if players is None:
         raise SystemExit("export stopped: couldn't reach the FPL API")
     _snapshot_raw(api)
+    if "deadline" in players.attrs:  # the coming deadline's projections, until it passes
+        gw, rows = players.attrs["deadline"]
+        if _deadline(gw, api.bootstrap()["events"]) > datetime.now(timezone.utc):
+            _save_deadline(gw, rows, "live")
     cols = [c for c in EXPORT_COLUMNS if c in players.columns]
     teams = _teams_payload(api)
     _check_export(players[cols], teams)
@@ -789,7 +807,6 @@ BACKTEST_PATH = MODELS_PATH / "backtest"
 # Snapshot rows: xp_gw / play_gw are lists, one entry per gameweek ahead
 # (expected points, chance he plays at all; 0 in a blank week).
 HISTORY_FIELDS = ["player_id", "price", "start_prob", "pts_if_play", "xp_gw", "play_gw"]
-LOOKAHEAD = max(HORIZON_CHOICES + (HORIZON,))
 
 
 def _fitted_before(season, path):
@@ -810,26 +827,156 @@ def _fitted_before(season, path):
     return FPLPredictor(path).load()
 
 
-def _snapshot(feats, gw, fixtures, names, predictor, season):
-    """Every player's projection as it stood at gameweek ``gw``'s deadline:
-    the model fed only the matches played before it."""
-    team_id = {name: tid for tid, name in names.items()}
-    before = feats[feats["gameweek"] < gw]
-    last = before.groupby("player_id").tail(1)
-    squads = pd.DataFrame({"player_id": last["player_id"], "team_id": last["team"].map(team_id)}).dropna()
-    squads["team_id"] = squads["team_id"].astype(int)
-    weeks = sorted(w for w in fixtures["event"].unique() if gw <= w < gw + LOOKAHEAD)
-    # Club names are paired over the whole season (names, not results).
-    rows, latest, _ = _project(before, squads, fixtures[fixtures["event"].isin(weeks)], names, predictor, season,
-                               clubs_from=feats)
-    rows["xp"], rows["miss"] = rows["p_usage"] * rows["pts_if_play"], 1 - rows["p_usage"]
+def _deadline_rows(rows, latest, gw, prices=None):
+    """Scored (player, fixture) rows -> history.json rows for deadline ``gw``:
+    HISTORY_FIELDS, with xp_gw / play_gw over gameweeks gw .. gw+HORIZON-1
+    (blanks 0, doubles both fixtures). ``prices``: price at the deadline by
+    player (default: his price at his last match)."""
+    weeks = list(range(gw, gw + HORIZON))
+    rows = rows[rows["event"].isin(weeks)].assign(miss=lambda r: 1 - r["p_play"])
     per = rows.groupby(["player_id", "event"]).agg(xp=("xp", "sum"), miss=("miss", "prod"))
     xp = per["xp"].unstack().reindex(columns=weeks).fillna(0.0).round(3)
     play = (1 - per["miss"]).unstack().reindex(columns=weeks).fillna(0.0).round(3)
     nxt = rows[rows["event"] == gw].groupby("player_id")["pts_if_play"].mean()
-    return [[int(pid), round(float(latest.at[pid, "price"]), 1), float(play.at[pid, gw]) if gw in play else 0.0,
-             round(float(nxt.get(pid, 0.0)), 3), xp.loc[pid].tolist(), play.loc[pid].tolist()]
-            for pid in xp.index]
+    price = lambda pid: (prices or {}).get(pid, latest.at[pid, "price"])
+    return [[int(pid), round(float(price(pid)), 1), float(play.at[pid, gw]), round(float(nxt.get(pid, 0.0)), 3),
+             xp.loc[pid].tolist(), play.loc[pid].tolist()] for pid in xp.index]
+
+
+def _snapshot(feats, gw, fixtures, names, predictor, season):
+    """Fallback for a deadline with no archived projections (until
+    ``deadlines`` has rebuilt it): the pre-season model fed only the matches
+    played before it, without FPL's flags."""
+    df = _players_as_of(feats, gw, names)
+    fixtures = fixtures[fixtures["event"].isin(range(gw, gw + HORIZON))]
+    rows, latest, _, _ = _projection_rows(feats[feats["gameweek"] < gw], df, fixtures, names, predictor, season,
+                                          clubs_from=feats)
+    return _deadline_rows(rows, latest, gw)
+
+
+# --- deadline archive: what the site projected at each deadline -------------
+# One file per gameweek in the raw snapshots (synced to S3 with them).
+# "live": saved by export, the last refresh before the deadline wins.
+# "rebuilt": made afterwards by `deadlines`, as the live site would have made
+# it: the model refitted on every match before the deadline, with FPL's flags
+# from the last raw snapshot before it ("rebuilt-noflags" where none exists).
+def _deadline_file(gw, season=CURRENT_SEASON):
+    return SNAPSHOTS_PATH / season / f"deadline_gw{gw:02d}.json.gz"
+
+
+def _save_deadline(gw, rows, source):
+    import gzip
+
+    path = _deadline_file(gw)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"gw": gw, "source": source, "horizon": HORIZON, "fields": HISTORY_FIELDS, "rows": rows,
+               "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    path.write_bytes(gzip.compress(json.dumps(payload).encode()))
+
+
+def _load_deadline(gw):
+    import gzip
+
+    path = _deadline_file(gw)
+    if not path.exists():
+        return None
+    payload = json.loads(gzip.decompress(path.read_bytes()))
+    return payload if payload.get("horizon") == HORIZON and payload.get("fields") == HISTORY_FIELDS else None
+
+
+def _deadline(gw, events):
+    return datetime.fromisoformat(events[gw - 1]["deadline_time"].replace("Z", "+00:00"))
+
+
+def _raw_before(gw, events):
+    """The last raw FPL snapshot taken before gameweek ``gw``'s deadline, if
+    it's from that gameweek's window; None otherwise."""
+    import gzip
+
+    deadline = _deadline(gw, events)
+    taken = [(datetime.strptime(f.stem.split("_")[1].split(".")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc), f)
+             for f in (SNAPSHOTS_PATH / CURRENT_SEASON).glob("bootstrap_*.json.gz")]
+    before = [(t, f) for t, f in taken if t < deadline]
+    if not before:
+        return None
+    snap = json.loads(gzip.decompress(max(before)[1].read_bytes()))
+    return snap if next((e["id"] for e in snap["events"] if e.get("is_next")), None) == gw else None
+
+
+def _players_as_of(feats, gw, names, snap=None):
+    """Every player with a match before gameweek ``gw``, as the live export
+    sees players: club, position, price, season bookings / minutes / starts
+    (for ban risk) and FPL's flags, from ``snap`` (a raw snapshot taken before
+    the deadline) where there is one, else fit and available."""
+    before = feats[feats["gameweek"] < gw]
+    last = before.groupby("player_id").tail(1)
+    team_id = {name: tid for tid, name in names.items()}
+    df = pd.DataFrame({"player_id": last["player_id"].to_numpy(), "team_id": last["team"].map(team_id).to_numpy(),
+                       "position": last["position"].to_numpy(), "price": last["price"].to_numpy()})
+    totals = before.groupby("player_id")[["yellow_cards", "minutes", "starts"]].sum()
+    df = df.join(totals, on="player_id")
+    df["status"], df["chance_of_playing"], df["news"] = "a", np.nan, ""
+    if snap is not None:
+        el = {e["id"]: e for e in snap["elements"]}
+        at = lambda key, default: df["player_id"].map(lambda pid: el[pid][key] if pid in el else default)
+        df["status"] = at("status", "a")
+        df["chance_of_playing"] = at("chance_of_playing_next_round", None).astype(float)
+        df["news"] = at("news", "").fillna("")
+        df["price"] = df["player_id"].map(lambda pid: el[pid]["now_cost"] / 10 if pid in el else np.nan).fillna(df["price"])
+        df["team_id"] = df["player_id"].map(lambda pid: el[pid]["team"] if pid in el else np.nan).fillna(df["team_id"])
+    df = df.dropna(subset=["team_id"])
+    df["team_id"] = df["team_id"].astype(int)
+    return df
+
+
+def _fit_as_of(data, gw):
+    """The live model as the weekly retrain would have had it at gameweek
+    ``gw``'s deadline: fitted on past seasons and this season's matches
+    before it, with every target about a fixture at or after it removed."""
+    import tempfile
+
+    d = data[(data["season"] != CURRENT_SEASON) | (data["gameweek"] < gw)].copy()
+    cur = d["season"] == CURRENT_SEASON
+    nxt = d.sort_values(["season", "player_id", "gameweek"]).groupby(["season", "player_id"])["gameweek"]
+    for k, targets in enumerate([["next_points", POINTS_TARGET, PLAY_TARGETS[0]], *[[t] for t in PLAY_TARGETS[1:]]], 1):
+        unknown = cur & ~(nxt.shift(-k).reindex(d.index) < gw)
+        d.loc[unknown, [t for t in targets if t in d]] = np.nan
+    d = d.dropna(subset=["next_points", "next_played"]).sort_values(["season", "gameweek"]).reset_index(drop=True)
+    play, points = _fit_pair(d)
+    path = Path(tempfile.mkdtemp())
+    joblib.dump(play, path / "play_model.joblib")
+    joblib.dump(points, path / "points_model.joblib")
+    shutil.copy(MODELS_PATH / "calibration.json", path / "calibration.json")
+    return FPLPredictor(path).load()
+
+
+def cmd_deadlines(_):
+    """Rebuild the archived projections for each past deadline that has none
+    (see _save_deadline), once: run by the weekly retrain, which has every
+    season's features. Needs `download` and `features` first."""
+    if not FEATURES_FILE.exists() or not (MODELS_PATH / "calibration.json").exists():
+        print("Needs the feature dataset and a trained model. Run: python main.py download features train")
+        return
+    api = FPLApiClient()
+    events = api.bootstrap()["events"]
+    current = api.current_gw()
+    names = {t["id"]: t["name"] for t in api.bootstrap()["teams"]}
+    feats = _season_features()
+    fixtures = api.gameweek_fixtures(range(2, current + HORIZON))
+    data = None
+    for gw in range(2, current + 1):  # GW1 has nothing from this season to go on
+        if _load_deadline(gw) or _deadline(gw, events) > datetime.now(timezone.utc):
+            continue
+        data = pd.read_csv(FEATURES_FILE) if data is None else data
+        predictor = _fit_as_of(data, gw)
+        snap = _raw_before(gw, events)
+        df = _players_as_of(feats, gw, names, snap)
+        rows, latest, _, _ = _projection_rows(feats[feats["gameweek"] < gw], df,
+                                              fixtures[fixtures["event"].isin(range(gw, gw + HORIZON))], names,
+                                              predictor, clubs_from=feats)
+        source = "rebuilt" if snap is not None else "rebuilt-noflags"
+        _save_deadline(gw, _deadline_rows(rows, latest, gw, dict(zip(df["player_id"], df["price"]))), source)
+        print(f"   GW{gw}: rebuilt ({source}), {len(rows)} fixtures scored")
 
 
 def _actual(feats, gw):
@@ -843,18 +990,8 @@ def _actual(feats, gw):
 def _fpl_projection(gw, events):
     """FPL's own expected points (``ep_next``) for gameweek ``gw``, from the
     last raw snapshot taken before its deadline; None without one."""
-    import gzip
-
-    deadline = datetime.fromisoformat(events[gw - 1]["deadline_time"].replace("Z", "+00:00"))
-    taken = [(datetime.strptime(f.stem.split("_")[1].split(".")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc), f)
-             for f in (SNAPSHOTS_PATH / CURRENT_SEASON).glob("bootstrap_*.json.gz")]
-    before = [(t, f) for t, f in taken if t < deadline]
-    if not before:
-        return None
-    snap = json.loads(gzip.decompress(max(before)[1].read_bytes()))
-    if next((e["id"] for e in snap["events"] if e.get("is_next")), None) != gw:
-        return None
-    return {el["id"]: float(el["ep_next"] or 0) for el in snap["elements"]}
+    snap = _raw_before(gw, events)
+    return snap and {el["id"]: float(el["ep_next"] or 0) for el in snap["elements"]}
 
 
 def _report_week(gw, rows, actual, events):
@@ -879,28 +1016,35 @@ def _report_week(gw, rows, actual, events):
 
 
 def cmd_history(_):
-    """Projections as they stood at each past deadline this season: the
-    pre-season model fed only the matches played before it. Injury flags at the
-    time aren't archived by FPL, so playing chances come from recent usage
-    alone. Uses the per-fixture rows saved by ``download`` / ``export``."""
+    """Projections as they stood at each past deadline this season, from the
+    deadline archive (what the site showed, or rebuilt as it would have; see
+    _save_deadline). A deadline not archived yet falls back to the pre-season
+    model fed only the matches before it, without FPL's flags. Uses the
+    per-fixture rows saved by ``download`` / ``export``."""
     if not (MODELS_PATH / "calibration.json").exists():
         print("No trained model found. Run: python main.py train")
         return
     api = FPLApiClient()
     feats = _season_features()
-    predictor = _fitted_before(CURRENT_SEASON, PRESEASON_PATH)
+    predictor = None
     names = {t["id"]: t["name"] for t in api.bootstrap()["teams"]}
     current = api.current_gw()
-    fixtures = api.gameweek_fixtures(range(2, current + LOOKAHEAD))
+    fixtures = api.gameweek_fixtures(range(2, current + HORIZON))
 
-    gws = {}
-    for gw in range(2, current + 1):  # GW1 has nothing from this season to go on
-        gws[gw] = _snapshot(feats, gw, fixtures, names, predictor, CURRENT_SEASON)
-        print(f"   GW{gw}: {len(gws[gw])} players projected")
-    actual = {gw: _actual(feats, gw) for gw in range(1, current + 1)}
     events = api.bootstrap()["events"]
+    gws, source = {}, {}
+    for gw in range(2, current + 1):  # GW1 has nothing from this season to go on
+        kept = _load_deadline(gw)
+        if kept and (kept["source"] != "live" or _deadline(gw, events) <= datetime.now(timezone.utc)):
+            gws[gw], source[gw] = kept["rows"], kept["source"]
+        else:  # nothing archived yet (or the deadline is still to come)
+            predictor = predictor or _fitted_before(CURRENT_SEASON, PRESEASON_PATH)
+            gws[gw], source[gw] = _snapshot(feats, gw, fixtures, names, predictor, CURRENT_SEASON), "preseason"
+        print(f"   GW{gw}: {len(gws[gw])} players projected ({source[gw]})")
+    actual = {gw: _actual(feats, gw) for gw in range(1, current + 1)}
     report = [_report_week(gw, gws[gw], actual, events) for gw in gws if events[gw - 1]["finished"]]
-    payload = {"horizon": HORIZON, "fields": HISTORY_FIELDS, "gws": gws, "actual": actual, "report": report}
+    payload = {"horizon": HORIZON, "fields": HISTORY_FIELDS, "gws": gws, "source": source, "actual": actual,
+               "report": report}
     (WEB_PUBLIC / "history.json").write_text(json.dumps(payload), encoding="utf-8")
     print(f"   wrote {WEB_PUBLIC / 'history.json'}")
 
@@ -1038,6 +1182,7 @@ def main():
 
     sub.add_parser("export", help="write web/public/*.json for the web app")
     sub.add_parser("history", help="projections as of each past deadline -> web/public/history.json")
+    sub.add_parser("deadlines", help="rebuild archived projections for past deadlines that have none (weekly)")
     sub.add_parser("backtest", help="play candidate strategies through past seasons -> web/public/strategy.json")
 
     rec = sub.add_parser("recommend", help="pick an optimal squad from scratch")
@@ -1054,6 +1199,7 @@ def main():
         "retrain": cmd_retrain,
         "players": cmd_players,
         "dashboard": cmd_dashboard,
+        "deadlines": cmd_deadlines,
         "export": cmd_export,
         "history": cmd_history,
         "backtest": cmd_backtest,
