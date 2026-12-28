@@ -90,11 +90,12 @@ export default function Header({ page, recency, setRecency, team, teamLoading, s
         </nav>
 
         <div className="topbar-right">
-          <label className="projection" title="How much projections lean on recent form vs. the season-long model">
-            <span className="projection-head">Projection <b>{recencyLabel(recency)}</b></span>
-            <input type="range" min="0" max="1" step="0.05" value={recency}
-              onChange={(e) => setRecency(parseFloat(e.target.value))} />
-          </label>
+          {recency > 0 && (
+            <button type="button" className="chip on form-chip" onClick={() => setRecency(0)}
+              title="Projections are leaning on recent form (set on Research → Players). Click to go back to the model.">
+              Leaning on form ({recencyLabel(recency)}) · reset
+            </button>
+          )}
 
           <div className="team-menu" ref={ref}>
             <button type="button" className={`team-chip ${team ? "loaded" : ""}`} onClick={() => setOpen((o) => !o)}
