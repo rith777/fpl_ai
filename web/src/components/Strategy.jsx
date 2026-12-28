@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { fetchSeason } from "../fpl.js";
 import { identity } from "../strategy.js";
-import { HIT_COST, horizon } from "../transfers.js";
+import { HIT_COST, horizon, planGain } from "../transfers.js";
 import { gradeWeek } from "./History.jsx";
 import { More, Shirt } from "./ui.jsx";
 
@@ -81,14 +81,16 @@ const Moves = ({ moves }) => moves.map((m, i) => (
 // your real squad, so this grades the model's calls, not a season-long strategy.
 function YourMoves({ team, players }) {
   const [rows, setRows] = useState([]);
+  const [calls, setCalls] = useState([]);
   const [status, setStatus] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [estimated, setEstimated] = useState(false);
 
   useEffect(() => {
     if (!team) return undefined;
     let live = true;
     (async () => {
-      setRows([]); setStatus("Loading your season…");
+      setRows([]); setCalls([]); setStatus("Loading your season…");
       try {
         const [hist, season] = await Promise.all([
           fetch("history.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
@@ -103,7 +105,7 @@ function YourMoves({ team, players }) {
         const scored = Object.fromEntries(Object.entries(hist.actual).filter(([gw]) => finished.has(Number(gw)))
           .map(([gw, rs]) => [gw, new Map(rs.map(([id, pts]) => [id, pts]))]));
         const H = horizon();
-        const out = [];
+        const out = [], each = [];
         for (const w of season.weeks) {
           await tick();
           if (!live) return;
@@ -126,7 +128,16 @@ function YourMoves({ team, players }) {
             captain: g.captain && { mine: g.captain.captain, model: g.captain.ranked[0],
               diff: capPts(g.captain.ranked[0]) - capPts(g.captain.captain) },
           });
-          setRows([...out]);
+          // Move by move: each decision on its own (a pair bought together
+          // counts as one), its projected gain at the time against what
+          // the players really scored next GW and over the window.
+          const next = (m) => (scored[w.event].get(m.in.player_id) ?? 0) - (scored[w.event].get(m.out.player_id) ?? 0);
+          const call = (source, ms, gain) => each.push({ gw: w.event, source, moves: ms, window: window.length,
+            predicted: gain * window.length, perGw: gain, next: sum(ms.map(next)), actual: sum(ms.map((m) => pts(m.in) - pts(m.out))) });
+          if (uses) for (const it of g.best.plan) call("model", it.moves, it.gain ?? planGain([it]));
+          else if (g.top) call("held", g.top.moves, g.top.gain);
+          for (const m of g.moves) if (m.gain != null) call("yours", [m], m.gain);
+          setRows([...out]); setCalls([...each]);
         }
         setStatus(null);
       } catch (e) {
@@ -134,7 +145,7 @@ function YourMoves({ team, players }) {
       }
     })();
     return () => { live = false; };
-  }, [team?.id, players]);
+  }, [team?.id, players, attempt]);
 
   if (!team) return <section className="card empty-card"><p>Load your team (top right) to compare your moves with the model's.</p></section>;
 
@@ -146,6 +157,7 @@ function YourMoves({ team, players }) {
   const capTotal = sum(caps.map((r) => r.captain.diff));
   const verdict = (d) => (d > 0 ? "down" : d < 0 ? "up" : "");
   return (
+    <>
     <section className="card">
       <div className="card-head"><h2>Your moves vs the model's</h2></div>
       {rows.length > 0 && (
@@ -159,7 +171,7 @@ function YourMoves({ team, players }) {
         </div>
       )}
       {status && (status.startsWith("Couldn't")
-        ? <p className="load-error" role="alert">{status} Try reloading your team from the menu at the top right.</p>
+        ? <p className="load-error" role="alert">{status} <button type="button" className="btn sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>
         : <div className="loading"><span className="spinner" aria-hidden />{status}</div>)}
       {rows.length > 0 && (
         <div className="st-table-wrap">
@@ -185,6 +197,73 @@ function YourMoves({ team, players }) {
         </div>
       )}
       <More to="strategy">How this comparison works</More>
+    </section>
+    {calls.length > 0 && <MoveByMove calls={calls} H={H} />}
+    </>
+  );
+}
+
+// Each suggested move graded on its own: replayed at its deadline with only
+// what was known then (that week's saved projections, your squad and bank),
+// then fast-forwarded to what the players really scored.
+const SOURCES = [
+  { value: "model", label: "Model's moves", note: "the moves the model's plan made" },
+  { value: "held", label: "Its best idea when it held", note: "weeks the model rolled: its top move, had it been made" },
+  { value: "yours", label: "Your moves", note: "your transfers, graded the same way" },
+];
+const SIZES = [[0, 0.5, "small (< +0.5/GW)"], [0.5, 1, "medium (+0.5 to 1/GW)"], [1, Infinity, "big (+1/GW or more)"]];
+function MoveByMove({ calls, H }) {
+  const [src, setSrc] = useState("model");
+  const [all, setAll] = useState(false);
+  const stat = (list) => ({ n: list.length, paid: list.filter((c) => c.actual > 0).length,
+    predicted: sum(list.map((c) => c.predicted)), actual: sum(list.map((c) => c.actual)) });
+  const list = calls.filter((c) => c.source === src);
+  const s = stat(list);
+  const shown = all ? [...list].reverse() : [...list].reverse().slice(0, 12);
+  return (
+    <section className="card">
+      <div className="card-head wrap">
+        <div>
+          <h2>Move by move</h2>
+          <p className="hint">Each move on its own: made at its deadline from your squad then, with only that week's projections, then fast-forwarded to what the two players really scored over the next {H} gameweeks (fewer for the latest weeks). Hits left out.</p>
+        </div>
+      </div>
+      <div className="mm-sources">
+        {SOURCES.map((o) => {
+          const t = stat(calls.filter((c) => c.source === o.value));
+          return (
+            <button key={o.value} type="button" className={`mm-src ${src === o.value ? "on" : ""}`} onClick={() => setSrc(o.value)} aria-pressed={src === o.value}>
+              <small>{o.label}</small>
+              <b>{t.n ? `${t.paid} of ${t.n}` : "—"}</b>
+              <small>{t.n ? <>paid off · projected {signed(t.predicted)}, really <strong className={t.actual >= 0 ? "up" : "down"}>{signed(t.actual)}</strong></> : "none this season"}</small>
+            </button>
+          );
+        })}
+      </div>
+      {s.n > 0 && <p className="hint">{SOURCES.find((o) => o.value === src).note}. By projected size: {SIZES.map(([lo, hi, name]) => {
+        const g = list.filter((c) => c.perGw >= lo && c.perGw < hi);
+        return g.length ? `${name} ${g.filter((c) => c.actual > 0).length}/${g.length} paid off, ${signed(sum(g.map((c) => c.actual)) / g.length, 1)} pts each` : null;
+      }).filter(Boolean).join(" · ")}.</p>}
+      {s.n > 0 && (
+        <div className="st-table-wrap">
+          <table className="st-table st-moves">
+            <thead><tr><th>GW</th><th>Move</th><th className="num">Projected</th><th className="num">Next GW</th><th className="num">Over {H} GWs</th><th /></tr></thead>
+            <tbody>
+              {shown.map((c, i) => (
+                <tr key={`${c.gw}-${i}`}>
+                  <td>{c.gw}{c.window < H && <small className="faint">{c.window} of {H} GWs</small>}</td>
+                  <td><div className="hx-moves"><Moves moves={c.moves} /></div></td>
+                  <td className="num">{signed(c.predicted, 1)}</td>
+                  <td className={`num ${c.next > 0 ? "up" : c.next < 0 ? "down" : ""}`}>{signed(c.next)}</td>
+                  <td className={`num ${c.actual > 0 ? "up" : c.actual < 0 ? "down" : ""}`}><b>{signed(c.actual)}</b></td>
+                  <td>{c.actual > 0 ? "✓" : c.actual < 0 ? "✗" : "="}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.length > 12 && <button type="button" className="btn ghost block" onClick={() => setAll(!all)}>{all ? "Show the latest 12" : `Show all ${list.length}`}</button>}
     </section>
   );
 }

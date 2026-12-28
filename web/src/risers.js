@@ -25,16 +25,32 @@ export function indexHistory(hist) {
 
 // Every player who's fit now, with his rise over `window` deadlines, best first.
 // `perGame`: only players who were already playing (the rise is quality, not minutes).
-export function risers(ix, players, { window = 4, perGame = false, held = false } = {}) {
+// `falling`: the reverse, players losing value (sell candidates): any status
+// (an injury is a fall), but only players who were regulars at the start.
+export function risers(ix, players, { window = 4, perGame = false, held = false, falling = false, only = null } = {}) {
   if (!ix || ix.gws.length < 2) return [];
   const { f, at, latest } = ix;
   const fromGw = ix.gws.filter((g) => g <= latest - window).at(-1) ?? ix.gws[0];
   const out = [];
   for (const p of players) {
-    if (p.status && !["a", "d"].includes(p.status)) continue; // injured, suspended or gone: not a buy, whatever his trend
-    if ((p.start_prob ?? 0) < 0.5) continue;
+    if (only && !only.has(p.player_id)) continue;
+    const out_ = p.status && !["a", "d"].includes(p.status);
+    if (!falling && (out_ || (p.start_prob ?? 0) < 0.5)) continue; // injured, suspended or gone: not a buy, whatever his trend
     const a = at[fromGw].get(p.player_id), b = at[latest].get(p.player_id);
     if (!a || !b) continue;
+    if (falling && a[f.start_prob] < 0.5) continue;
+    if (falling) {
+      // Today's news counts: a player ruled out since the last deadline has fallen to nothing.
+      const then = avg(a[f.xp_gw]), now = out_ ? 0 : avg(b[f.xp_gw]);
+      const dStart = (out_ ? 0 : b[f.start_prob]) - a[f.start_prob];
+      if (perGame && (out_ || b[f.start_prob] < REGULAR)) continue;
+      const dPrice = Math.round((p.price - a[f.price]) * 10) / 10;
+      out.push({ p, fromGw, toGw: latest, then, now, rise: now - then, dPrice, dStart, dIfPlay: b[f.pts_if_play] - a[f.pts_if_play],
+        reason: out_ ? (p.status === "s" ? "suspended" : "out") : dStart <= -STARTS ? "dropped" : "per-game",
+        rank: then - now, row: a });
+      continue;
+    }
+    if ((p.start_prob ?? 0) < 0.5) continue;
     const then = avg(a[f.xp_gw]), now = avg(b[f.xp_gw]);
     const dStart = b[f.start_prob] - a[f.start_prob];
     const dIfPlay = b[f.pts_if_play] - a[f.pts_if_play];
@@ -49,7 +65,7 @@ export function risers(ix, players, { window = 4, perGame = false, held = false 
       row: a,
     });
   }
-  return out.filter((r) => r.rise > 0).sort((x, y) => y.rank - x.rank);
+  return out.filter((r) => (falling ? r.rise < 0 : r.rise > 0)).sort((x, y) => y.rank - x.rank);
 }
 
 export const RISER_WINDOWS = [2, 4, 6];

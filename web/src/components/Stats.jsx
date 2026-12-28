@@ -540,7 +540,8 @@ function ValuePicks({ curves, ym, placedIds, onPick, fairShare }) {
 // Standings of fast risers: biggest climb in underlying expected points over
 // the last few deadlines, growth at an unchanged price ranked first.
 const RISE_SHOWN = 10;
-function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld, placedIds, onPick, overlay, setOverlay }) {
+const WHY = { starting: "Now starting", "per-game": "More per game", dropped: "Losing his place", out: "Injured / out", suspended: "Suspended" };
+function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld, placedIds, onPick, overlay, setOverlay, falling, setFalling, mine, setMine }) {
   const [more, setMore] = useState(false);
   const rows = more ? list.slice(0, 40) : list.slice(0, RISE_SHOWN);
   const from = list[0]?.fromGw, to = list[0]?.toGw;
@@ -548,17 +549,23 @@ function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld
     <section className="card risers">
       <div className="card-head wrap">
         <div>
-          <h2>Fast risers</h2>
-          <p className="hint">Biggest climb in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, averaged over the next five gameweeks each time so one easy fixture can't make a riser.
-            A rise at the same price ranks first; each £1m his price went up costs him 0.5 pts in the ranking. Fit players only.</p>
+          <h2>{falling ? "Falling assets" : "Fast risers"}</h2>
+          {falling
+            ? <p className="hint">Biggest drop in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, each averaged over the next five gameweeks, among players who were regulars then. Today's injury and suspension news counts: a player ruled out has fallen to nothing. Sell candidates, especially at the same price.</p>
+            : <p className="hint">Biggest climb in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, averaged over the next five gameweeks each time so one easy fixture can't make a riser.
+              A rise at the same price ranks first; each £1m his price went up costs him 0.5 pts in the ranking. Fit players only.</p>}
         </div>
         <button type="button" className={`chip ${overlay ? "on" : ""}`} aria-pressed={overlay} onClick={() => setOverlay(!overlay)}>↗ Show on chart</button>
       </div>
       <div className="rs-ctrl">
+        <Segmented value={falling ? "fall" : "rise"} onChange={(v) => setFalling(v === "fall")}
+          options={[{ value: "rise", label: "↗ Risers" }, { value: "fall", label: "↘ Fallers" }]} />
         <Segmented value={String(win)} onChange={(v) => setWin(Number(v))} options={RISER_WINDOWS.map((w) => ({ value: String(w), label: `Last ${w} GWs` }))} />
         <Segmented value={perGame ? "game" : "any"} onChange={(v) => setPerGame(v === "game")}
-          options={[{ value: "any", label: "Any reason" }, { value: "game", label: "More per game only" }]} />
-        <button type="button" className={`chip ${held ? "on" : ""}`} aria-pressed={held} onClick={() => setHeld(!held)}>Price held</button>
+          options={[{ value: "any", label: "Any reason" }, { value: "game", label: falling ? "Less per game only" : "More per game only" }]} />
+        {falling
+          ? <button type="button" className={`chip ${mine ? "on" : ""}`} aria-pressed={mine} onClick={() => setMine(!mine)}>In my squad</button>
+          : <button type="button" className={`chip ${held ? "on" : ""}`} aria-pressed={held} onClick={() => setHeld(!held)}>Price held</button>}
       </div>
       {loading ? <div className="loading"><span className="spinner" aria-hidden />Loading the season's projections…</div>
         : !rows.length ? <p className="hint">No riser matches these filters.</p> : (
@@ -571,10 +578,10 @@ function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld
                   <Shirt teamId={r.p.team_id} gk={r.p.position === "GK"} size={26} />
                   <span className="rs-name"><b>{r.p.player_name}</b><small>{r.p.team} · {r.p.position} · £{r.p.price.toFixed(1)}m</small></span>
                   <span className="rs-move" title="Expected points per GW then → now"><small>{r.then.toFixed(1)} →</small> <b>{r.now.toFixed(1)}</b></span>
-                  <span className="rs-rise">+{r.rise.toFixed(2)}<small>pts/GW</small></span>
+                  <span className={`rs-rise ${r.rise < 0 ? "fall" : ""}`}>{r.rise >= 0 ? "+" : "−"}{Math.abs(r.rise).toFixed(2)}<small>pts/GW</small></span>
                   <span className={`rs-price ${r.dPrice > 0.1 ? "up" : ""}`}>{r.dPrice === 0 ? "same £" : `${r.dPrice > 0 ? "+" : "−"}£${Math.abs(r.dPrice).toFixed(1)}m`}</span>
                   <span className={`rs-why ${r.reason}`} title={`Chance of playing ${r.dStart >= 0 ? "+" : "−"}${Math.round(Math.abs(r.dStart) * 100)} pts, points if he plays ${r.dIfPlay >= 0 ? "+" : "−"}${Math.abs(r.dIfPlay).toFixed(1)}`}>
-                    {r.reason === "starting" ? "Now starting" : "More per game"}</span>
+                    {r.reason === "per-game" && falling ? "Less per game" : WHY[r.reason]}{picked && falling && !mine ? " · yours" : ""}</span>
                   <button type="button" className={`add-btn ${picked ? "on" : ""}`} onClick={() => onPick(r.p)}
                     aria-label={picked ? `Remove ${r.p.player_name}` : `Add ${r.p.player_name}`}>{picked ? "✓" : "+"}</button>
                 </li>
@@ -607,6 +614,8 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
   const [perGame, setPerGame] = useState(false);
   const [held, setHeld] = useState(false);
   const [riseOverlay, setRiseOverlay] = useState(false);
+  const [falling, setFalling] = useState(false);
+  const [mine, setMine] = useState(false);
   const seasonHist = useSeasonHistory(true);
   const histIx = useMemo(() => indexHistory(seasonHist), [seasonHist]);
 
@@ -646,7 +655,8 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
     if (!POINTS_KEYS.includes(yk)) setYk("points");
   };
   const fairShare = useMemo(() => fairShareOwnership(players), [players]);
-  const riseList = useMemo(() => findRisers(histIx, shown, { window: riseWin, perGame, held }), [histIx, shown, riseWin, perGame, held]);
+  const riseList = useMemo(() => findRisers(histIx, shown, { window: riseWin, perGame, held, falling, only: falling && mine ? placedIds : null }),
+    [histIx, shown, riseWin, perGame, held, falling, mine, placedIds]);
   const trailsOk = !!(PATH_METRICS[xk] && PATH_METRICS[yk]);
 
   return (
@@ -707,8 +717,8 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
             })}
           </div>
           {curvePos.size > 0 && !curvesOn && <small className="hint">Set X to Price and Y to expected points to see the curves.</small>}
-          <span className="w-label vt-gap">Fast risers</span>
-          <button type="button" className={`chip ${riseOverlay ? "on" : ""}`} aria-pressed={riseOverlay} onClick={() => setRiseOverlay((v) => !v)}>↗ Top 10</button>
+          <span className="w-label vt-gap">Movers</span>
+          <button type="button" className={`chip ${riseOverlay ? "on" : ""}`} aria-pressed={riseOverlay} onClick={() => setRiseOverlay((v) => !v)}>{falling ? "↘ Top 10 fallers" : "↗ Top 10 risers"}</button>
           {riseOverlay && !trailsOk && <small className="hint">Riser arrows show with price, expected points or chance of playing on the axes.</small>}
         </div>
         <Scatter shown={curves.length ? shown.filter((p) => curvePos.has(p.position)) : shown} xk={xk} yk={yk} recency={recency} placedIds={placedIds} onPick={onPick} curves={curves}
@@ -718,7 +728,8 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
       </section>
 
       <Risers list={riseList} loading={!histIx} win={riseWin} setWin={setRiseWin} perGame={perGame} setPerGame={setPerGame}
-        held={held} setHeld={setHeld} placedIds={placedIds} onPick={onPick} overlay={riseOverlay} setOverlay={setRiseOverlay} />
+        held={held} setHeld={setHeld} placedIds={placedIds} onPick={onPick} overlay={riseOverlay} setOverlay={setRiseOverlay}
+        falling={falling} setFalling={setFalling} mine={mine} setMine={setMine} />
 
       <section className="card">
         <div className="card-head">

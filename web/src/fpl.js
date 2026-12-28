@@ -4,17 +4,39 @@
 // transfers already queued for the next gameweek aren't visible yet.
 import { model } from "./transfers.js";
 
-const get = (path) => fetch(`/fpl/${path}`)
+const once = (path) => fetch(`/fpl/${path}`)
   .catch(() => {
     // The request never got an answer: the app's own server (which relays FPL calls) is down or offline.
-    throw new Error("can't reach the app's server. Check your connection and try again");
+    throw Object.assign(new Error("can't reach the app's server. Check your connection and try again"), { retry: true });
   })
   .then((r) => {
     if (r.status === 404) throw new Error("no FPL team with that ID");
-    if (r.status === 503) throw new Error("FPL is updating (usually around deadlines). Try again in a few minutes");
-    if (!r.ok) throw Object.assign(new Error(`FPL API error ${r.status}`), { status: r.status });
+    if (r.status === 503) throw Object.assign(new Error("FPL is updating (usually around deadlines). Try again in a few minutes"), { retry: true });
+    if (!r.ok) throw Object.assign(new Error(`FPL API error ${r.status}`), { status: r.status, retry: r.status === 429 || r.status >= 500 });
     return r.json();
   });
+
+// FPL rate-limits busy moments and its relay can time out: a request that
+// failed that way is tried again (after 0.6, 1.2 and 2.4 s) before it counts.
+const RETRIES = 3;
+async function get(path) {
+  for (let i = 0; ; i++) {
+    try { return await once(path); } catch (e) {
+      if (!e.retry || i >= RETRIES) throw e;
+      await new Promise((r) => setTimeout(r, 600 * 2 ** i));
+    }
+  }
+}
+
+// Run `fn` over `items` at most `n` at a time (FPL turns away bursts).
+async function pooled(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i]); }
+  }));
+  return out;
+}
 
 // FPL refuses some requests from cloud servers (the hosted site's relay):
 // squad picks most of the time, and at busy times (around deadlines) a team's
@@ -143,11 +165,35 @@ function squadsFrom(saved, transfers, weeks) {
 // Everything public about a manager's season so far: week-by-week results,
 // transfers (with prices paid) and each gameweek's picks. When FPL won't serve
 // the picks, the squads come from squadsFrom instead (`estimated`).
-export async function fetchSeason(id) {
+// A gameweek's picks never change once its deadline has passed: each one FPL
+// serves is kept in this browser, so a season loads from FPL only once.
+const PICKS_KEY = "fplPicks";
+const keptPicks = () => { try { return JSON.parse(localStorage.getItem(PICKS_KEY) || "{}"); } catch { return {}; } };
+function keepPicks(id, got) {
+  if (!Object.keys(got).length) return;
+  const all = keptPicks();
+  try { localStorage.setItem(PICKS_KEY, JSON.stringify({ ...all, [id]: { ...(all[id] ?? {}), ...got } })); } catch { /* storage blocked or full */ }
+}
+
+// History and Strategy both read the season: one load serves both for a few
+// minutes (a failed load is forgotten, so "Try again" really tries again).
+const SEASON_TTL = 3 * 60 * 1000;
+const seasons = new Map();
+export function fetchSeason(id) {
+  const hit = seasons.get(id);
+  if (hit && Date.now() - hit.at < SEASON_TTL) return hit.load;
+  const load = loadSeason(id).catch((e) => { seasons.delete(id); throw e; });
+  seasons.set(id, { at: Date.now(), load });
+  return load;
+}
+
+async function loadSeason(id) {
   const stale = new Set();
   const [history, transfers] = await Promise.all([getKept(`entry/${id}/history/`, stale), getKept(`entry/${id}/transfers/`, stale)]);
   const weeks = history.current.map((w) => w.event);
-  const served = await Promise.all(weeks.map((gw) => getOrBlocked(`entry/${id}/event/${gw}/picks/`)));
+  const have = keptPicks()[id] ?? {};
+  const served = await pooled(weeks, 4, (gw) => (have[gw] ? { picks: have[gw] } : getOrBlocked(`entry/${id}/event/${gw}/picks/`)));
+  keepPicks(id, Object.fromEntries(weeks.flatMap((gw, i) => (served[i] && !have[gw] ? [[gw, served[i].picks]] : []))));
   const estimated = served.includes(null);
   const picks = estimated ? squadsFrom(loadSquads()[id], transfers, weeks)
     : Object.fromEntries(weeks.map((gw, i) => [gw, served[i].picks]));

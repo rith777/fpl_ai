@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { fetchSeason, sellingPrice } from "../fpl.js";
 import { identity, poolAt } from "../strategy.js";
 import {
-  HIT_COST, horizon, lineupCheck, model, moveVerdict, planGain, positionStats, rollCheck, sigmaGain, squadGain,
+  HIT_COST, bestMoves, horizon, lineupCheck, model, moveVerdict, planGain, positionStats, rollCheck, sigmaGain, squadGain,
   transferPlan,
 } from "../transfers.js";
 import { More, Shirt } from "./ui.jsx";
@@ -57,6 +57,8 @@ export function gradeWeek(gw, hist, season, meta) {
     const plan = transferPlan({ squad: before, players: pool, bank: prev.bank / 10, priceOf, recency: 0, freeTransfers });
     result.best = { plan, gain: planGain(plan), freeTransfers };
     result.roll = rollCheck({ plan, freeTransfers, squad: before });
+    // The model's single best move that week, made or not (graded move by move on Strategy).
+    result.top = bestMoves({ squad: before, players: pool, bank: prev.bank / 10, priceOf, recency: 0 })[0] ?? null;
   }
   result.moves = moves;
   // Worked-back squads carry a lineup and captain only where you set them in this app.
@@ -288,6 +290,7 @@ function ReportCard() {
 export default function History({ team, players }) {
   const [weeks, setWeeks] = useState([]);
   const [status, setStatus] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [estimated, setEstimated] = useState(false);
   const [setHere, setSetHere] = useState(0); // weeks graded on lineups set in this app
 
@@ -319,7 +322,7 @@ export default function History({ team, players }) {
       }
     })();
     return () => { live = false; };
-  }, [team?.id, players]);
+  }, [team?.id, players, attempt]);
 
   if (!team) {
     return (
@@ -358,7 +361,7 @@ export default function History({ team, players }) {
         <More to="grading">How weeks are graded</More>
       </section>}
       {status && (status.startsWith("Couldn't")
-        ? <p className="load-error" role="alert">{status} Try reloading your team from the menu at the top right.</p>
+        ? <p className="load-error" role="alert">{status} <button type="button" className="btn sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>
         : <div className="loading"><span className="spinner" aria-hidden />{status}</div>)}
       {[...weeks].reverse().map((w, i) => <Week key={w.gw} w={w} i={i} band={band} />)}
       <ReportCard />
