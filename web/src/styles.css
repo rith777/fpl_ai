@@ -1551,3 +1551,18 @@ i.yc { display: inline-block; width: 8px; height: 11px; margin-left: 6px; border
 }
 .chart.rising .vlabel.small { opacity: 0.25; }
 .chart.rising .dot.rise { opacity: 1; stroke: var(--text); stroke-width: 2; }
+
+/* Strategy: move by move */
+.mm-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+.mm-src { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 12px; cursor: pointer; font: inherit; color: var(--text);
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); transition: border-color 0.2s, background 0.2s; }
+.mm-src:hover { border-color: var(--line-2); }
+.mm-src.on { border-color: var(--green); background: rgba(198, 255, 61, 0.06); }
+.mm-src > small { color: var(--muted); font-size: 12px; }
+.mm-src > b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.mm-src strong.up { color: var(--green); }
+.mm-src strong.down { color: var(--red); }
+.rs-rise.fall { color: var(--red); }
+.rs-why.dropped, .rs-why.out, .rs-why.suspended { background: rgba(255, 92, 122, 0.14); color: #ff9aab; }
+.rs-list li .rs-why { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.st-moves td small.faint { display: block; }

@@ -49,9 +49,14 @@ const LOGIC = (H, band) => [
     <>Its score (XI with the captain doubled) is set against the best XI your own squad fields that week: the biggest gap is the week the chip pays most. Under 2 pts apart, let team news decide.</>,
     <>After a Free Hit week your squad from before it comes back, so everything else plans with that squad. FPL only publishes a chip once its deadline passes.</>,
   ]],
+  ["Move by move", "Strategy", [
+    <>Each past deadline is replayed with only what was known then: your squad, bank and free transfers at that deadline, and the projections saved that week. The model makes its plan; then the replay fast-forwards to what the players really scored.</>,
+    <>Every move is graded on its own (a pair bought together counts as one): the points the player bought scored minus the player sold, next gameweek and over the next 3, against what the model projected. Weeks it rolled are graded on its best idea had it been made, and your own transfers the same way, so the three can be compared. Hits are left out.</>,
+  ]],
   ["Fast risers", "Statistics", [
     <>Every player's projection is saved at each deadline. A riser's climb is his expected points per GW now minus at the deadline 2, 4 or 6 gameweeks ago, each averaged over the five gameweeks it looked ahead, so one easy fixture can't make a riser.</>,
     <>The climb is split: "Now starting" when his chance of playing jumped by 20 points or more, "More per game" when his points if he plays went up. Growth at the same price ranks first: each £1m his price rose takes 0.5 pts off his place. Injured or suspended players are left out.</>,
+    <>Fallers are the reverse, among players who were regulars at the start: the biggest drops, with today's injury and suspension news counted (a player ruled out has fallen to nothing). "In my squad" shows only yours: sell candidates.</>,
     <>"Show on chart" draws each of the top 10 as an arrow from where he stood then to where he is now, on any axes made of price, expected points or chance of playing.</>,
   ]],
   ["Your squad vs the value curve", "Statistics", [
