@@ -1566,3 +1566,4 @@ i.yc { display: inline-block; width: 8px; height: 11px; margin-left: 6px; border
 .rs-why.dropped, .rs-why.out, .rs-why.suspended { background: rgba(255, 92, 122, 0.14); color: #ff9aab; }
 .rs-list li .rs-why { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
 .st-moves td small.faint { display: block; }
+.risers .card-head h2 + .seg { margin: 8px 0 10px; }
