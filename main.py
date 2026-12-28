@@ -700,8 +700,9 @@ def _drift_problems(players, teams):
     """Clubs whose regulars' chance of playing moved further since the last
     export than any club's has between two deadlines this season (history.json).
     News moves players one at a time; a whole club moving at once is broken data
-    (as when FPL's unplayed fixtures were read as missed matches). Checked only
-    against an export from this gameweek or the one before."""
+    (as when FPL's unplayed fixtures were read as missed matches). Players whose
+    FPL flag or news changed are left out: a run of injuries and suspensions is
+    real. Checked only against an export from this gameweek or the one before."""
     files = [WEB_PUBLIC / f for f in ("players.json", "teams.json", "history.json")]
     if not all(f.exists() for f in files):
         return []
@@ -715,8 +716,15 @@ def _drift_problems(players, teams):
     seen = [_club_shifts(at[a], at[b], team_of).abs().max() for a, b in zip(gws, gws[1:])]
     if not seen:
         return []
-    now = _club_shifts({p["player_id"]: p["start_prob"] for p in last},
-                       dict(zip(players["player_id"], players["start_prob"])), team_of)
+    # A player whose FPL flag or news changed since then moved for a reason FPL
+    # gave (injury, suspension, return): only unexplained moves count.
+    flag = lambda status, news: (status or "a", news or "")
+    before = {p["player_id"]: flag(p.get("status"), p.get("news")) for p in last}
+    after = {pid: flag(st, nw) for pid, st, nw in zip(players["player_id"], players.get("status", pd.Series(["a"] * len(players))),
+                                                       players.get("news", pd.Series([""] * len(players))))}
+    explained = {pid for pid, f in after.items() if pid in before and before[pid] != f}
+    now = _club_shifts({p["player_id"]: p["start_prob"] for p in last if p["player_id"] not in explained},
+                       {pid: sp for pid, sp in zip(players["player_id"], players["start_prob"]) if pid not in explained}, team_of)
     moved = now[now.abs() > max(seen)]
     return [f"{club}'s regulars' chance of playing moved {d:+.2f} since the last export "
             f"(the most between two deadlines this season: {max(seen):.2f})" for club, d in moved.items()]
