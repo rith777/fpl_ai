@@ -238,9 +238,10 @@ function Week({ w, i, band }) {
 // per gameweek so far and FPL's own expected points.
 function ReportCard() {
   const [rows, setRows] = useState(null);
+  const [source, setSource] = useState({});
   useEffect(() => {
     fetch("history.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
-      .then((h) => setRows(h?.report ?? [])).catch(() => setRows([]));
+      .then((h) => { setRows(h?.report ?? []); setSource(h?.source ?? {}); }).catch(() => setRows([]));
   }, []);
   if (!rows?.length) return null;
   const mean = (key) => {
@@ -256,6 +257,7 @@ function ReportCard() {
   return (
     <section className="card">
       <div className="card-head"><h2>Model report card</h2></div>
+      <SourceNote source={source} />
       <div className="hx-summary">
         <div><small>Model · ranking likely starters</small><b>{model.m.toFixed(2)}</b><small>±{model.se.toFixed(2)} over {model.n} GWs</small></div>
         <div><small>Points per GW so far</small><b>{naive.m.toFixed(2)}</b><small>model better in {beat("naive")} of {naive.n} GWs</small></div>
@@ -283,6 +285,23 @@ function ReportCard() {
       <More to="report-card">How the model is graded</More>
     </section>
   );
+}
+
+// Which model each past deadline's projections come from (history.json's
+// `source`, one per gameweek), in a line.
+const SOURCE_TEXT = {
+  live: "saved from the live site at the deadline",
+  rebuilt: "rebuilt as the live model would have made them, with FPL's injury flags at the time",
+  "rebuilt-noflags": "rebuilt as the live model would have made them (no injury flags were saved that early)",
+  preseason: "from the pre-season model, until the weekly rebuild catches up",
+};
+export function SourceNote({ source }) {
+  const groups = {};
+  for (const [gw, s] of Object.entries(source ?? {})) (groups[s] ??= []).push(Number(gw));
+  const span = (gws) => (gws.length === 1 ? `GW${gws[0]}` : `GW${Math.min(...gws)}–${Math.max(...gws)}`);
+  const parts = Object.entries(groups).sort((a, b) => Math.min(...a[1]) - Math.min(...b[1]))
+    .map(([s, gws]) => `${span(gws)} ${SOURCE_TEXT[s] ?? s}`);
+  return parts.length ? <p className="hint">Projections at each deadline: {parts.join("; ")}.</p> : null;
 }
 
 // Week-by-week review of a manager's season, graded only on what the model

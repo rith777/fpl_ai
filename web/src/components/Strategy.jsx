@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { fetchSeason } from "../fpl.js";
 import { identity } from "../strategy.js";
 import { HIT_COST, horizon } from "../transfers.js";
-import { gradeWeek } from "./History.jsx";
+import { SourceNote, gradeWeek } from "./History.jsx";
 import { More, Shirt } from "./ui.jsx";
 
 const signed = (x, d = 0) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
@@ -82,6 +82,7 @@ const Moves = ({ moves }) => moves.map((m, i) => (
 function YourMoves({ team, players }) {
   const [rows, setRows] = useState([]);
   const [calls, setCalls] = useState([]);
+  const [source, setSource] = useState({});
   const [status, setStatus] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [estimated, setEstimated] = useState(false);
@@ -97,6 +98,7 @@ function YourMoves({ team, players }) {
           fetchSeason(team.id),
         ]);
         if (!hist?.actual) throw new Error("no saved projections: run `python main.py history`");
+        if (live) setSource(hist.source ?? {});
         setEstimated(season.estimated);
         const byId = Object.fromEntries(players.map((p) => [p.player_id, identity(p)]));
         const meta = (id) => byId[id] ?? { player_id: id };
@@ -204,7 +206,7 @@ function YourMoves({ team, players }) {
       )}
       <More to="strategy">How this comparison works</More>
     </section>
-    {calls.length > 0 && <MoveByMove calls={calls} H={H} />}
+    {calls.length > 0 && <MoveByMove calls={calls} H={H} source={source} />}
     </>
   );
 }
@@ -218,7 +220,7 @@ const SOURCES = [
   { value: "yours", label: "Your moves", note: "your transfers, graded the same way" },
 ];
 const SIZES = [[-Infinity, 0.75, "small (< +0.75/GW)"], [0.75, 1.5, "medium (+0.75 to 1.5/GW)"], [1.5, Infinity, "big (+1.5/GW or more)"]];
-function MoveByMove({ calls, H }) {
+function MoveByMove({ calls, H, source }) {
   const [src, setSrc] = useState("model");
   const [all, setAll] = useState(false);
   const stat = (list) => ({ n: list.length, paid: list.filter((c) => c.actual > 0).length,
@@ -231,7 +233,8 @@ function MoveByMove({ calls, H }) {
       <div className="card-head wrap">
         <div>
           <h2>Move by move</h2>
-          <p className="hint">Each move on its own: made at its deadline from your squad then, with only that week's projections, then fast-forwarded to what the two players really scored over the next {H} gameweeks (fewer for the latest weeks). Projected the same way: the player bought's projection minus the player sold's. Hits left out.
+          <p className="hint">Each move on its own: made at its deadline from your squad then, with only that week's projections, then fast-forwarded to what the two players really scored over the next {H} gameweeks (fewer for the latest weeks). Projected the same way: the player bought's projection minus the player sold's. Hits left out.</p>
+          <SourceNote source={source} /><p className="hint">
             Each week starts from your real squad, so a sale the model wanted and you didn't make comes back the next week and counts again.</p>
         </div>
       </div>

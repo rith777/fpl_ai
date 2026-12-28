@@ -33,5 +33,10 @@ jobs:
           aws-region: eu-central-1
       - run: pip install -r requirements.txt
       - run: infra/deploy.sh pull-models
+      - run: infra/deploy.sh pull-data
       - run: python main.py retrain
       - run: infra/deploy.sh models
+      # Past deadlines with no archived projections, rebuilt once as the live
+      # site would have made them (the refresh's history reads the archive).
+      - run: python main.py deadlines
+      - run: infra/deploy.sh snapshots
