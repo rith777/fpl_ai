@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { recencyLabel } from "./Header.jsx";
 import { createPortal } from "react-dom";
 import { METRICS, AXIS_KEYS, POSITIONS, POS_COLOR, POS_NAME, adjPoints, fairShareOwnership, isNailed, NAILED_MINUTES } from "../lib.js";
 import { model } from "../transfers.js";
@@ -593,7 +594,7 @@ function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld
   );
 }
 
-export default function Stats({ players, recency, placedIds, onPick, squad, bank, priceOf }) {
+export default function Stats({ players, recency, setRecency, placedIds, onPick }) {
   const teams = useContext(TeamsContext);
   const [xk, setXk] = useState("price");
   const [yk, setYk] = useState("points");
@@ -692,6 +693,10 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
         <label className="filter-group search-group">
           <span className="w-label">Search</span>
           <span className="search"><span aria-hidden>⌕</span><input placeholder="Player name" value={q} onChange={(e) => setQ(e.target.value)} /></span>
+        </label>
+        <label className="filter-group range" title="Tested on past weeks: leaning on recent form didn't make projections more accurate (the model already weighs it). Applies to every page while set.">
+          <span className="w-label">Projection <b>{recencyLabel(recency)}</b></span>
+          <input type="range" min="0" max="1" step="0.05" value={recency} onChange={(e) => setRecency(parseFloat(e.target.value))} />
         </label>
         <span className="count">{shown.length} players</span>
       </section>

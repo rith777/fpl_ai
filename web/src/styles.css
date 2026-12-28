@@ -233,8 +233,6 @@ em.hit { background: rgba(255, 92, 122, 0.2); color: #ff8da1; margin-left: 6px; 
   content: ""; position: absolute; left: -9px; top: 11px; bottom: 11px; width: 1px; background: rgba(255, 255, 255, 0.2);
 }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
-.projection { display: flex; flex-direction: column; min-width: 170px; font-size: 11.5px; color: rgba(255, 255, 255, 0.7); cursor: pointer; }
-.projection b { color: var(--green); }
 .team-menu { position: relative; }
 .team-chip {
   display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 12px; cursor: pointer;
@@ -910,7 +908,6 @@ h1 .beta { font-size: 11px; margin-left: 10px; }
   .nav a { padding: 9px 10px; font-size: 14px; }
   .nav a::after { left: 10px; right: 10px; }
   .nav a.guide { font-size: 13.5px; }
-  .projection { min-width: 128px; }
   .topbar-right { gap: 12px; }
 }
 .more { display: inline-block; margin-top: 10px; color: var(--muted); font-size: 12.5px; font-weight: 700; text-decoration: none; }
@@ -1069,7 +1066,7 @@ h1 .beta { font-size: 11px; margin-left: 10px; }
   .widgets { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 1180px) {
-  /* Brand, team and a menu button on one row; the menu opens every page and the projection blend. */
+  /* Brand, team and a menu button on one row; the menu opens every page. */
   .topbar-inner { gap: 10px; padding: 8px 14px; }
   .topbar-right { display: contents; }
   .team-menu { margin-left: auto; }
@@ -1077,15 +1074,13 @@ h1 .beta { font-size: 11px; margin-left: 10px; }
     display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; cursor: pointer;
     border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.07); color: #fff; font-size: 18px;
   }
-  .nav, .projection { display: none; }
+  .nav { display: none; }
   .topbar.open .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; order: 3; width: 100%; padding: 4px 0; }
   .topbar.open .nav a { padding: 11px 12px; background: rgba(255, 255, 255, 0.05); font-size: 15px; }
   .topbar.open .nav a.active { background: rgba(198, 255, 61, 0.14); color: var(--green); }
   .topbar.open .nav a::after, .nav a:not(.guide) + a.guide::before { display: none; }
   .nav a:not(.guide) + a.guide { margin-left: 0; }
-  .topbar.open .projection {
-    display: flex; order: 4; width: 100%; padding: 10px 2px 12px; font-size: 13px; border-top: 1px solid rgba(255, 255, 255, 0.14);
-  }
+  .topbar.open .form-chip { order: 4; }
 }
 @media (max-width: 640px) {
   .page { padding: 16px 16px 48px; }
@@ -1575,3 +1570,4 @@ i.yc { display: inline-block; width: 8px; height: 11px; margin-left: 6px; border
   .section-tabs .beta { display: none; }
   .section-tabs button { padding-left: 12px; padding-right: 12px; }
 }
+.form-chip { white-space: nowrap; font-size: 12px; }

@@ -7,10 +7,8 @@ Usage:
     python main.py train        # train, validate and calibrate the play / points models
     python main.py export       # score live players -> web app data (web/public/*.json)
     python main.py history      # projections as of each past deadline (no hindsight)
+    python main.py deadlines    # rebuild archived deadline projections that are missing (weekly)
     python main.py backtest     # play candidate strategies through past seasons
-    python main.py recommend    # pick an optimal squad from scratch
-    python main.py players      # per-position tables (CSV)
-    python main.py dashboard    # standalone HTML player table
     python main.py all          # download, features, train, export, history, backtest
 
 Historical seasons come from the vaastav GitHub mirror; this season's
@@ -520,67 +518,6 @@ def _bench_weights(pool: pd.DataFrame, xi_bounds: dict) -> dict:
     return {"GK": float(q_gk), "DEF": w, "MID": w, "FWD": w}
 
 
-def cmd_recommend(args):
-    print("Fetching live FPL data...")
-    api = FPLApiClient()
-    try:
-        players = api.current_players()
-    except Exception as exc:  # network / off-season API
-        print(f"   could not reach the FPL API: {exc}")
-        return
-    _check_rules(api)
-
-    pool = _score_players(players, api, _load_predictor())
-    if args.min_minutes:
-        pool = pool[pool["minutes"] >= args.min_minutes]
-    pool["score"] = pool["xp_h"]  # expected points per gameweek over the horizon
-
-    xi_bounds = _xi_bounds(api)
-    bench = _bench_weights(pool, xi_bounds)
-    print(f"   bench weights from data: outfield sub {bench['DEF']:.2f}, spare keeper {bench['GK']:.2f}")
-    squad = pick_squad(
-        pool[["player_id", "player_name", "team", "position", "price", "score"]],
-        xi_bounds=xi_bounds, bench_weight=bench, budget=args.budget,
-    )
-    extra = ["player_id", "xp_next", "xp_h", "value", "defcon_xp", "cs_prob",
-             "on_pens", "on_fks", "on_corners"]
-    squad = squad.merge(pool[extra], on="player_id", how="left")
-
-    OUTPUTS_PATH.mkdir(parents=True, exist_ok=True)
-    out_file = OUTPUTS_PATH / "recommended_squad.csv"
-    squad.to_csv(out_file, index=False)
-
-    def _setpiece(r):
-        tags = [t for t, on in (("P", r["on_pens"]), ("FK", r["on_fks"]), ("C", r["on_corners"])) if on]
-        return ("[" + "/".join(tags) + "]") if tags else ""
-
-    order = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
-    print(f"\nOptimal squad (budget £{args.budget}m, next {HORIZON} gameweeks):\n")
-    print("Starting XI:")
-    xi = squad[squad["role"] == "start"].sort_values("position", key=lambda s: s.map(order))
-    for _, r in xi.iterrows():
-        cap = f" ({r['captain']})" if r["captain"] else ""
-        print(f"   {r['position']:3} {r['player_name']:18}{cap:4} {r['team']:14} £{r['price']:4.1f}m  "
-              f"xP {r['xp_h']:4.1f}/GW  cs {r['cs_prob']!s:4}  {_setpiece(r)}")
-    print("\nBench (sub order):")
-    for _, r in squad[squad["role"] == "bench"].sort_values("bench_order").iterrows():
-        print(f"   {int(r['bench_order'])}. {r['position']:3} {r['player_name']:18} {r['team']:14} "
-              f"£{r['price']:4.1f}m  xP {r['xp_h']:4.1f}/GW")
-    print(f"\n   total cost £{squad['price'].sum():.1f}m  |  expected {squad['xp_h'].sum():.1f} pts/GW (all 15)")
-    print(f"   saved -> {out_file}")
-
-
-# --- player listing ---------------------------------------------------------
-LISTING_COLUMNS = [
-    "player_name", "team", "position", "price", "xp_next", "xp_h", "value", "start_prob",
-    "pts_if_play", "defcon_xp", "defcon_per_90", "cs_prob", "cs_xp", "fixture_difficulty",
-    "form", "on_pens", "on_fks", "on_corners", "net_transfers", "price_change",
-    "minutes", "starts", "total_points", "points_per_game", "selected_by_percent",
-    "expected_goals", "expected_assists", "expected_goal_involvements",
-    "xg_per_90", "xa_per_90", "xgi_per_90", "status", "news",
-]
-
-
 def _scored(args_min_minutes=0):
     print("Fetching live FPL data...")
     api = FPLApiClient()
@@ -599,46 +536,6 @@ def _scored(args_min_minutes=0):
     if deadline:
         players.attrs["deadline"] = deadline
     return players, api
-
-
-def cmd_players(args):
-    players, _ = _scored(args.min_minutes)
-    if players is None:
-        return
-    table = players[LISTING_COLUMNS]
-    OUTPUTS_PATH.mkdir(parents=True, exist_ok=True)
-    table.to_csv(OUTPUTS_PATH / "players_all.csv", index=False)
-    for pos in ["GK", "DEF", "MID", "FWD"]:
-        table[table["position"] == pos].to_csv(OUTPUTS_PATH / f"players_{pos}.csv", index=False)
-
-    pd.set_option("display.max_rows", None, "display.width", 220)
-    for pos in ["GK", "DEF", "MID", "FWD"]:
-        rows = table[table["position"] == pos]
-        shown = rows if args.top == 0 else rows.head(args.top)
-        print(f"\n===== {pos} ({len(rows)} players, showing {len(shown)}) =====")
-        print(shown[["player_name", "team", "price", "xp_next", "xp_h", "value", "start_prob",
-                     "defcon_xp", "cs_xp", "form", "minutes", "total_points", "xgi_per_90",
-                     "selected_by_percent"]].to_string(index=False))
-    print(f"\nFull tables saved -> {OUTPUTS_PATH}/players_all.csv and players_<POS>.csv")
-
-
-def cmd_dashboard(args):
-    players, _ = _scored()
-    if players is None:
-        return
-    from dashboard import build_html  # local import keeps startup light
-
-    # The page's recency slider runs from the model (season) to FPL's form.
-    players = players.assign(proj_season=players["xp_next"], proj_form=players["form"])
-    OUTPUTS_PATH.mkdir(parents=True, exist_ok=True)
-    html_file = OUTPUTS_PATH / "dashboard.html"
-    html_file.write_text(build_html(players), encoding="utf-8")
-    print(f"   wrote {len(players)} players -> {html_file}")
-    if args.serve:
-        _serve(html_file, args.port)
-    else:
-        print(f"   open it directly:  open {html_file}")
-        print(f"   or host it:        python main.py dashboard --serve")
 
 
 # Columns the web app needs on each player.
@@ -1138,23 +1035,6 @@ def cmd_backtest(_):
     subprocess.run(["node", "scripts/chips.mjs", str(BACKTEST_INPUT)], cwd=WEB_PUBLIC.parent, check=True)
 
 
-def _serve(html_file, port):
-    import functools
-    import http.server
-    import webbrowser
-
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(html_file.parent))
-    server = http.server.HTTPServer(("127.0.0.1", port), handler)
-    url = f"http://127.0.0.1:{port}/{html_file.name}"
-    print(f"\n   serving at {url}  (Ctrl+C to stop)")
-    webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\n   stopped.")
-        server.server_close()
-
-
 def cmd_all(args):
     cmd_download(args)
     cmd_features(args)
@@ -1171,24 +1051,10 @@ def main():
     sub.add_parser("features", help="build the modelling dataset")
     sub.add_parser("train", help="train, validate and calibrate the models")
     sub.add_parser("retrain", help="refresh the data and refit the live models (weekly, in CI)")
-
-    players_p = sub.add_parser("players", help="list all players per position with stats")
-    players_p.add_argument("--top", type=int, default=20, help="rows shown per position (0 = all)")
-    players_p.add_argument("--min-minutes", type=int, default=0, dest="min_minutes")
-
-    dash_p = sub.add_parser("dashboard", help="build an interactive HTML player dashboard")
-    dash_p.add_argument("--serve", action="store_true", help="host it locally and open a browser")
-    dash_p.add_argument("--port", type=int, default=8000)
-
     sub.add_parser("export", help="write web/public/*.json for the web app")
     sub.add_parser("history", help="projections as of each past deadline -> web/public/history.json")
     sub.add_parser("deadlines", help="rebuild archived projections for past deadlines that have none (weekly)")
     sub.add_parser("backtest", help="play candidate strategies through past seasons -> web/public/strategy.json")
-
-    rec = sub.add_parser("recommend", help="pick an optimal squad from scratch")
-    rec.add_argument("--budget", type=float, default=SQUAD_BUDGET)
-    rec.add_argument("--min-minutes", type=int, default=0, dest="min_minutes",
-                     help="optional minimum minutes this season to be eligible")
     sub.add_parser("all", help="download, features, train, export, history, backtest")
 
     args = parser.parse_args()
@@ -1197,13 +1063,10 @@ def main():
         "features": cmd_features,
         "train": cmd_train,
         "retrain": cmd_retrain,
-        "players": cmd_players,
-        "dashboard": cmd_dashboard,
         "deadlines": cmd_deadlines,
         "export": cmd_export,
         "history": cmd_history,
         "backtest": cmd_backtest,
-        "recommend": cmd_recommend,
         "all": cmd_all,
     }[args.command](args)
 

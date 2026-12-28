@@ -551,7 +551,7 @@ export default function App() {
     page = <FreeHit players={players} recency={recency} budget={budget} squad={squad} team={team} nextGw={nextGw} clubs={clubs}
       bank={budget - spent} priceOf={priceOf} freeTransfers={Math.max(0, freeTransfers - transfersMade)} />;
   } else if (route === "stats") {
-    page = <Stats players={players} recency={recency} placedIds={placedIds} onPick={togglePick} squad={squad} bank={budget - spent} priceOf={priceOf} />;
+    page = <Stats players={players} recency={recency} setRecency={setRecency} placedIds={placedIds} onPick={togglePick} />;
   } else if (route === "fixtures") {
     page = <Fixtures currentGw={clubs.current_gw} squad={squad} />;
   } else if (route === "plan") {
