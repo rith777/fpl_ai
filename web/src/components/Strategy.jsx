@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { fetchSeason } from "../fpl.js";
 import { identity } from "../strategy.js";
-import { HIT_COST, horizon, planGain } from "../transfers.js";
+import { HIT_COST, horizon } from "../transfers.js";
 import { gradeWeek } from "./History.jsx";
 import { More, Shirt } from "./ui.jsx";
 
@@ -132,11 +132,17 @@ function YourMoves({ team, players }) {
           // counts as one), its projected gain at the time against what
           // the players really scored next GW and over the window.
           const next = (m) => (scored[w.event].get(m.in.player_id) ?? 0) - (scored[w.event].get(m.out.player_id) ?? 0);
-          const call = (source, ms, gain) => each.push({ gw: w.event, source, moves: ms, window: window.length,
-            predicted: gain * window.length, perGw: gain, next: sum(ms.map(next)), actual: sum(ms.map((m) => pts(m.in) - pts(m.out))) });
-          if (uses) for (const it of g.best.plan) call("model", it.moves, it.gain ?? planGain([it]));
-          else if (g.top) call("held", g.top.moves, g.top.gain);
-          for (const m of g.moves) if (m.gain != null) call("yours", [m], m.gain);
+          // Projected like for like with what happened: the player bought's
+          // projection minus the player sold's, over the same gameweeks.
+          const proj = (p) => sum(window.map((_, i) => p.xp_gw?.[i] ?? 0));
+          const call = (source, ms) => {
+            const predicted = sum(ms.map((m) => proj(m.in) - proj(m.out)));
+            each.push({ gw: w.event, source, moves: ms, window: window.length, predicted, perGw: predicted / window.length,
+              next: sum(ms.map(next)), actual: sum(ms.map((m) => pts(m.in) - pts(m.out))) });
+          };
+          if (uses) for (const it of g.best.plan) call("model", it.moves);
+          else if (g.top) call("held", g.top.moves);
+          for (const m of g.moves) call("yours", [m]);
           setRows([...out]); setCalls([...each]);
         }
         setStatus(null);
@@ -211,7 +217,7 @@ const SOURCES = [
   { value: "held", label: "Its best idea when it held", note: "weeks the model rolled: its top move, had it been made" },
   { value: "yours", label: "Your moves", note: "your transfers, graded the same way" },
 ];
-const SIZES = [[0, 0.5, "small (< +0.5/GW)"], [0.5, 1, "medium (+0.5 to 1/GW)"], [1, Infinity, "big (+1/GW or more)"]];
+const SIZES = [[-Infinity, 0.75, "small (< +0.75/GW)"], [0.75, 1.5, "medium (+0.75 to 1.5/GW)"], [1.5, Infinity, "big (+1.5/GW or more)"]];
 function MoveByMove({ calls, H }) {
   const [src, setSrc] = useState("model");
   const [all, setAll] = useState(false);
@@ -225,7 +231,8 @@ function MoveByMove({ calls, H }) {
       <div className="card-head wrap">
         <div>
           <h2>Move by move</h2>
-          <p className="hint">Each move on its own: made at its deadline from your squad then, with only that week's projections, then fast-forwarded to what the two players really scored over the next {H} gameweeks (fewer for the latest weeks). Hits left out.</p>
+          <p className="hint">Each move on its own: made at its deadline from your squad then, with only that week's projections, then fast-forwarded to what the two players really scored over the next {H} gameweeks (fewer for the latest weeks). Projected the same way: the player bought's projection minus the player sold's. Hits left out.
+            Each week starts from your real squad, so a sale the model wanted and you didn't make comes back the next week and counts again.</p>
         </div>
       </div>
       <div className="mm-sources">
