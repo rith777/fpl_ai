@@ -49,6 +49,11 @@ const LOGIC = (H, band) => [
     <>Its score (XI with the captain doubled) is set against the best XI your own squad fields that week: the biggest gap is the week the chip pays most. Under 2 pts apart, let team news decide.</>,
     <>After a Free Hit week your squad from before it comes back, so everything else plans with that squad. FPL only publishes a chip once its deadline passes.</>,
   ]],
+  ["Fast risers", "Statistics", [
+    <>Every player's projection is saved at each deadline. A riser's climb is his expected points per GW now minus at the deadline 2, 4 or 6 gameweeks ago, each averaged over the five gameweeks it looked ahead, so one easy fixture can't make a riser.</>,
+    <>The climb is split: "Now starting" when his chance of playing jumped by 20 points or more, "More per game" when his points if he plays went up. Growth at the same price ranks first: each £1m his price rose takes 0.5 pts off his place. Injured or suspended players are left out.</>,
+    <>"Show on chart" draws each of the top 10 as an arrow from where he stood then to where he is now, on any axes made of price, expected points or chance of playing.</>,
+  ]],
   ["Your squad vs the value curve", "Statistics", [
     <>Each position's value curve is the most expected points any regular starter gives for his price. Your players are ranked by how far below it they sit.</>,
     <>For each, the best swap to a player closer to the curve that you can afford is scored by what it adds to your best XI, so a bench player far below the curve is usually fine as cover.</>,

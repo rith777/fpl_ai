@@ -6,6 +6,7 @@ import { Badge, Beta, Dropdown, More, NextFixtures, Segmented, Shirt, TeamsConte
 import Insights from "./Insights.jsx";
 import CurveCheck from "./CurveCheck.jsx";
 import { valueCurve } from "../valuecurve.js";
+import { RISER_WINDOWS, indexHistory, risers as findRisers } from "../risers.js";
 
 // Round tick values (1, 2, 2.5 or 5 × a power of ten apart), about n across the range.
 function ticks(min, max, n = 6) {
@@ -98,7 +99,7 @@ function tickLabel(m, v, step) {
   return dec > decimals(s) ? s.replace(/\d+(?:\.\d+)?/, Math.abs(v).toFixed(dec)) : s;
 }
 
-function Scatter({ shown, xk, yk, recency, placedIds, onPick, curves }) {
+function Scatter({ shown, xk, yk, recency, placedIds, onPick, curves, risers, riserFields }) {
   const [hover, setHover] = useState(null);
   const [sel, setSel] = useState(null); // the tapped player, shown in the overview card
   const [showPath, setShowPath] = useState(false); // his route through the season, on the chart
@@ -271,7 +272,11 @@ function Scatter({ shown, xk, yk, recency, placedIds, onPick, curves }) {
   const curveOf = Object.fromEntries(curves.map((c) => [c.pos, c]));
   const nearSet = new Set(curves.flatMap((c) => c.near.map((r) => r.p)));
   const faded = (p) => curveOf[p.position] && !nearSet.has(p);
-  const named = new Set(curves.flatMap((c) => c.hull.map((q) => q.p)));
+  const canTrail = !!(PATH_METRICS[xk] && PATH_METRICS[yk]);
+  const trails = risers && canTrail ? risers.map((r) => ({ r, x0: PATH_METRICS[xk](r.row, riserFields), y0: PATH_METRICS[yk](r.row, riserFields),
+    x1: xm.get(r.p, recency), y1: ym.get(r.p, recency) })) : [];
+  const riserIds = new Set(trails.map((t) => t.r.p.player_id));
+  const named = new Set([...curves.flatMap((c) => c.hull.map((q) => q.p)), ...trails.map((t) => t.r.p)]);
 
   // Names that fit without overlapping: curve players always, then the tapped
   // player, your squad and the highest on the y axis. Zooming in spreads the
@@ -341,11 +346,12 @@ function Scatter({ shown, xk, yk, recency, placedIds, onPick, curves }) {
         <button type="button" className={`chip ct-names ${names ? "on" : ""}`} aria-pressed={names} onClick={() => setNames((v) => !v)}>Names</button>
       </div>
       <svg ref={svgRef} width={W} height={H} viewBox={`0 0 ${W} ${H}`}
-        className={`chart tool-${tool} ${gesture.current?.kind === "pan" ? "panning" : ""} ${path ? "tracing" : ""}`}
+        className={`chart tool-${tool} ${gesture.current?.kind === "pan" ? "panning" : ""} ${path ? "tracing" : ""} ${trails.length && !path ? "rising" : ""}`}
         role="img" aria-label={`${ym.label} against ${xm.label}`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onDoubleClick={(e) => { if (!nearest(local(e))) glide(null); }}>
-        <defs><clipPath id="plot-area"><rect x={M.left} y={M.top} width={IW} height={IH} /></clipPath></defs>
+        <defs><clipPath id="plot-area"><rect x={M.left} y={M.top} width={IW} height={IH} /></clipPath>
+          <marker id="riser-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="riser-head" /></marker></defs>
         {yt.map((t) => (
           <g key={`y${t}`}>
             <line x1={M.left} x2={W - M.right} y1={py(t)} y2={py(t)} className="grid" />
@@ -372,10 +378,16 @@ function Scatter({ shown, xk, yk, recency, placedIds, onPick, curves }) {
             </g>
           );
         })}
+        {trails.map(({ r, x0, y0, x1, y1 }) => (
+          <g key={`t${r.p.player_id}`} className="riser-trail" style={{ "--pos": POS_COLOR[r.p.position] }}>
+            <line x1={px(x0)} y1={py(y0)} x2={px(x1)} y2={py(y1)} markerEnd="url(#riser-head)" />
+            <circle cx={px(x0)} cy={py(y0)} r={2.5} />
+          </g>
+        ))}
         {inView.map(({ p, x, y }) => (
           <circle key={p.player_id} cx={px(x)} cy={py(y)}
             r={placedIds.has(p.player_id) ? r0 + 2 : r0} fill={POS_COLOR[p.position]}
-            className={`dot ${placedIds.has(p.player_id) ? "picked" : ""} ${hover?.p === p || sel === p ? "hot" : ""} ${faded(p) ? "faded" : ""}`}
+            className={`dot ${riserIds.has(p.player_id) ? "rise" : ""} ${placedIds.has(p.player_id) ? "picked" : ""} ${hover?.p === p || sel === p ? "hot" : ""} ${faded(p) ? "faded" : ""}`}
             onPointerMove={(e) => e.pointerType === "mouse" && !gesture.current?.kind?.match(/pan|box/) && setHover({ p, x: e.clientX, y: e.clientY })}
             onPointerLeave={() => setHover(null)} />
         ))}
@@ -525,6 +537,56 @@ function ValuePicks({ curves, ym, placedIds, onPick, fairShare }) {
   );
 }
 
+// Standings of fast risers: biggest climb in underlying expected points over
+// the last few deadlines, growth at an unchanged price ranked first.
+const RISE_SHOWN = 10;
+function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld, placedIds, onPick, overlay, setOverlay }) {
+  const [more, setMore] = useState(false);
+  const rows = more ? list.slice(0, 40) : list.slice(0, RISE_SHOWN);
+  const from = list[0]?.fromGw, to = list[0]?.toGw;
+  return (
+    <section className="card risers">
+      <div className="card-head wrap">
+        <div>
+          <h2>Fast risers</h2>
+          <p className="hint">Biggest climb in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, averaged over the next five gameweeks each time so one easy fixture can't make a riser.
+            A rise at the same price ranks first; each £1m his price went up costs him 0.5 pts in the ranking. Fit players only.</p>
+        </div>
+        <button type="button" className={`chip ${overlay ? "on" : ""}`} aria-pressed={overlay} onClick={() => setOverlay(!overlay)}>↗ Show on chart</button>
+      </div>
+      <div className="rs-ctrl">
+        <Segmented value={String(win)} onChange={(v) => setWin(Number(v))} options={RISER_WINDOWS.map((w) => ({ value: String(w), label: `Last ${w} GWs` }))} />
+        <Segmented value={perGame ? "game" : "any"} onChange={(v) => setPerGame(v === "game")}
+          options={[{ value: "any", label: "Any reason" }, { value: "game", label: "More per game only" }]} />
+        <button type="button" className={`chip ${held ? "on" : ""}`} aria-pressed={held} onClick={() => setHeld(!held)}>Price held</button>
+      </div>
+      {loading ? <div className="loading"><span className="spinner" aria-hidden />Loading the season's projections…</div>
+        : !rows.length ? <p className="hint">No riser matches these filters.</p> : (
+          <ol className="rs-list">
+            {rows.map((r, i) => {
+              const picked = placedIds.has(r.p.player_id);
+              return (
+                <li key={r.p.player_id} style={{ "--pos": POS_COLOR[r.p.position] }}>
+                  <span className="rs-rank">{i + 1}</span>
+                  <Shirt teamId={r.p.team_id} gk={r.p.position === "GK"} size={26} />
+                  <span className="rs-name"><b>{r.p.player_name}</b><small>{r.p.team} · {r.p.position} · £{r.p.price.toFixed(1)}m</small></span>
+                  <span className="rs-move" title="Expected points per GW then → now"><small>{r.then.toFixed(1)} →</small> <b>{r.now.toFixed(1)}</b></span>
+                  <span className="rs-rise">+{r.rise.toFixed(2)}<small>pts/GW</small></span>
+                  <span className={`rs-price ${r.dPrice > 0.1 ? "up" : ""}`}>{r.dPrice === 0 ? "same £" : `${r.dPrice > 0 ? "+" : "−"}£${Math.abs(r.dPrice).toFixed(1)}m`}</span>
+                  <span className={`rs-why ${r.reason}`} title={`Chance of playing ${r.dStart >= 0 ? "+" : "−"}${Math.round(Math.abs(r.dStart) * 100)} pts, points if he plays ${r.dIfPlay >= 0 ? "+" : "−"}${Math.abs(r.dIfPlay).toFixed(1)}`}>
+                    {r.reason === "starting" ? "Now starting" : "More per game"}</span>
+                  <button type="button" className={`add-btn ${picked ? "on" : ""}`} onClick={() => onPick(r.p)}
+                    aria-label={picked ? `Remove ${r.p.player_name}` : `Add ${r.p.player_name}`}>{picked ? "✓" : "+"}</button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      {list.length > RISE_SHOWN && <button type="button" className="btn ghost block" onClick={() => setMore(!more)}>{more ? "Show the top 10" : `Show more (${Math.min(40, list.length) - RISE_SHOWN})`}</button>}
+    </section>
+  );
+}
+
 export default function Stats({ players, recency, placedIds, onPick, squad, bank, priceOf }) {
   const teams = useContext(TeamsContext);
   const [xk, setXk] = useState("price");
@@ -541,6 +603,12 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
   const [sort, setSort] = useState({ key: "points", dir: -1 });
   const [limit, setLimit] = useState(25);
   const [curvePos, setCurvePos] = useState(new Set());
+  const [riseWin, setRiseWin] = useState(4);
+  const [perGame, setPerGame] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [riseOverlay, setRiseOverlay] = useState(false);
+  const seasonHist = useSeasonHistory(true);
+  const histIx = useMemo(() => indexHistory(seasonHist), [seasonHist]);
 
   const teamOptions = useMemo(() => [
     { value: "ALL", label: "All clubs" },
@@ -578,6 +646,8 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
     if (!POINTS_KEYS.includes(yk)) setYk("points");
   };
   const fairShare = useMemo(() => fairShareOwnership(players), [players]);
+  const riseList = useMemo(() => findRisers(histIx, shown, { window: riseWin, perGame, held }), [histIx, shown, riseWin, perGame, held]);
+  const trailsOk = !!(PATH_METRICS[xk] && PATH_METRICS[yk]);
 
   return (
     <div className="stats-page">
@@ -637,11 +707,18 @@ export default function Stats({ players, recency, placedIds, onPick, squad, bank
             })}
           </div>
           {curvePos.size > 0 && !curvesOn && <small className="hint">Set X to Price and Y to expected points to see the curves.</small>}
+          <span className="w-label vt-gap">Fast risers</span>
+          <button type="button" className={`chip ${riseOverlay ? "on" : ""}`} aria-pressed={riseOverlay} onClick={() => setRiseOverlay((v) => !v)}>↗ Top 10</button>
+          {riseOverlay && !trailsOk && <small className="hint">Riser arrows show with price, expected points or chance of playing on the axes.</small>}
         </div>
-        <Scatter shown={curves.length ? shown.filter((p) => curvePos.has(p.position)) : shown} xk={xk} yk={yk} recency={recency} placedIds={placedIds} onPick={onPick} curves={curves} />
+        <Scatter shown={curves.length ? shown.filter((p) => curvePos.has(p.position)) : shown} xk={xk} yk={yk} recency={recency} placedIds={placedIds} onPick={onPick} curves={curves}
+          risers={riseOverlay ? riseList.slice(0, 10) : null} riserFields={histIx?.f} />
         {squad?.length === 15 && <CurveCheck squad={squad} players={players} bank={bank} priceOf={priceOf} recency={recency} />}
         <ValuePicks curves={curves} ym={METRICS[yk]} placedIds={placedIds} onPick={onPick} fairShare={fairShare} />
       </section>
+
+      <Risers list={riseList} loading={!histIx} win={riseWin} setWin={setRiseWin} perGame={perGame} setPerGame={setPerGame}
+        held={held} setHeld={setHeld} placedIds={placedIds} onPick={onPick} overlay={riseOverlay} setOverlay={setRiseOverlay} />
 
       <section className="card">
         <div className="card-head">
