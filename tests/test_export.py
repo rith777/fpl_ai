@@ -47,6 +47,9 @@ def test_a_whole_club_moving_at_once_stops_the_export(tmp_path, monkeypatch):
     broken = news.assign(start_prob=[0.6, 0.6, 0.9, 0.9])  # club X's whole side drops
     assert [p.split("'")[0] for p in main._drift_problems(broken, {"current_gw": 3})] == ["X"]
     assert main._drift_problems(broken, {"current_gw": 5}) == []  # too old to compare
+    # The same drop with FPL news behind it (injuries, suspensions) is real.
+    flagged = broken.assign(status=["s", "i", "a", "a"], news=["Suspended", "Thigh injury", "", ""])
+    assert main._drift_problems(flagged, {"current_gw": 3}) == []
 
 
 def test_odds_download_creates_season_folder(tmp_path, monkeypatch):
