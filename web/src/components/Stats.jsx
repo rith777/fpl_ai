@@ -549,17 +549,17 @@ function Risers({ list, loading, win, setWin, perGame, setPerGame, held, setHeld
     <section className="card risers">
       <div className="card-head wrap">
         <div>
-          <h2>{falling ? "Falling assets" : "Fast risers"}</h2>
+          <h2>Risers &amp; fallers</h2>
+          <Segmented value={falling ? "fall" : "rise"} onChange={(v) => setFalling(v === "fall")}
+            options={[{ value: "rise", label: "↗ Fast risers" }, { value: "fall", label: "↘ Falling assets" }]} />
           {falling
             ? <p className="hint">Biggest drop in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, each averaged over the next five gameweeks, among players who were regulars then. Today's injury and suspension news counts: a player ruled out has fallen to nothing. Sell candidates, especially at the same price.</p>
             : <p className="hint">Biggest climb in expected points per GW{from ? ` from the GW${from} deadline to GW${to}` : ""}, averaged over the next five gameweeks each time so one easy fixture can't make a riser.
               A rise at the same price ranks first; each £1m his price went up costs him 0.5 pts in the ranking. Fit players only.</p>}
         </div>
-        <button type="button" className={`chip ${overlay ? "on" : ""}`} aria-pressed={overlay} onClick={() => setOverlay(!overlay)}>↗ Show on chart</button>
+        <button type="button" className={`chip ${overlay ? "on" : ""}`} aria-pressed={overlay} onClick={() => setOverlay(!overlay)}>{falling ? "↘" : "↗"} Show on chart</button>
       </div>
       <div className="rs-ctrl">
-        <Segmented value={falling ? "fall" : "rise"} onChange={(v) => setFalling(v === "fall")}
-          options={[{ value: "rise", label: "↗ Risers" }, { value: "fall", label: "↘ Fallers" }]} />
         <Segmented value={String(win)} onChange={(v) => setWin(Number(v))} options={RISER_WINDOWS.map((w) => ({ value: String(w), label: `Last ${w} GWs` }))} />
         <Segmented value={perGame ? "game" : "any"} onChange={(v) => setPerGame(v === "game")}
           options={[{ value: "any", label: "Any reason" }, { value: "game", label: falling ? "Less per game only" : "More per game only" }]} />
